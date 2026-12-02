@@ -396,6 +396,7 @@ async function refresh() {
   $('key-reveal-hint').hidden = !hasStoredKeys();
   $('btn-passkey').hidden = !myKeys.some((k) => k.type !== 'ed25519' && k.pk);
   $<HTMLDetailsElement>('key-make').open = myKeys.length === 0; // with no key yet, the form is the first thing to see
+  document.dispatchEvent(new Event('veilvia-keys-changed'));
 }
 
 async function onCreateKey() {
@@ -417,7 +418,12 @@ async function onCreateKey() {
       if (signing) throw new SignatureError('This browser cannot create Ed25519 signing keys. Use a current browser with Ed25519 support.');
       throw e;
     });
-    let stored = await protectKey(pair, label, pass);
+    let stored: StoredKey;
+    try {
+      stored = await protectKey(pair, label, pass);
+    } finally {
+      pair.pkcs8.fill(0);
+    }
     const wantPasskey = !signing && $<HTMLInputElement>('key-passkey').checked;
     let passkeyNote = '';
     if (wantPasskey) {

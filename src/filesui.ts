@@ -1,17 +1,63 @@
 import { decodeCodeArt, encodeCodeArt } from './codeart';
 import { decryptDetachedFile, encryptDetachedFile } from './filecrypto';
 import { blobToRgba, canvasToBlob, rgbaToCanvas } from './imageio';
+import { decodeEncryptedFileBase64, encodeEncryptedFileBase64, initFilePaste } from './filetransfer';
+import { listContacts, listFileKeys, listKeys, unprotectKey } from './keystore';
+import { fingerprintWords, type Identity, type PublicKey } from './pubkey';
 import { strength } from './strength';
 
-export function initFilesUi(siteBase: () => string): void {
+export function initFilesUi(siteBase: () => string, deps: {
+  showKeys: () => void;
+  inspectKeyImage: (file: File, passcode: string) => Promise<void>;
+}): void {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const input = (id: string) => $<HTMLInputElement>(id);
+  const select = (id: string) => $<HTMLSelectElement>(id);
   const status = (message: string, error = false) => {
     $('file-crypto-status').textContent = message;
     $('file-crypto-status').classList.toggle('error', error);
   };
   const urls = new Map<string, string>();
+  let encryptedOutput: Blob | null = null;
   let generation = 0;
+  const syncKeyMode = () => {
+    const encryptSaved = !!select('file-encrypt-key').value;
+    const decryptSaved = !!select('file-decrypt-key').value;
+    $('file-image-passcode-row').hidden = encryptSaved;
+    $('btn-encrypt-file').textContent = encryptSaved ? 'Encrypt with selected public key' : 'Generate key & encrypt file';
+    $('file-received-image-row').hidden = decryptSaved;
+    $('btn-import-file-key-image').hidden = decryptSaved;
+    $('decrypt-file-passcode-label').textContent = decryptSaved ? "Saved key's local passphrase" : 'Key image passcode';
+    const base64 = select('file-input-mode').value === 'base64';
+    $('encrypted-file-input-row').hidden = base64;
+    $('encrypted-base64-input-row').hidden = !base64;
+  };
+  const refresh = async () => {
+    const [keys, contacts, fileKeys] = await Promise.all([listKeys(), listContacts(), listFileKeys()]);
+    const update = (id: string, options: HTMLOptionElement[]) => {
+      const selected = select(id).value;
+      const label = select(id).selectedOptions[0]?.textContent ?? 'Saved key';
+      if (selected && !options.some((o) => o.value === selected)) options.push(new Option(`${label} (unavailable)`, selected));
+      select(id).replaceChildren(...options);
+      select(id).value = selected;
+    };
+    const encryption = [new Option('Generate a one-file key and passcode-protected image', '')];
+    const decryption = [new Option('Use a one-file key image', '')];
+    for (const key of keys) {
+      if (key.type === 'ed25519') continue;
+      encryption.push(new Option(`${key.label} (your public key)`, `pair:${key.id}`));
+      decryption.push(new Option(`${key.label} (private key)`, `pair:${key.id}`));
+    }
+    for (const contact of contacts) if (contact.type !== 'ed25519') encryption.push(new Option(`${contact.label} (contact's public key)`, `contact:${contact.id}`));
+    for (const key of fileKeys) decryption.push(new Option(`${key.label} (one-file key)`, `file:${key.id}`));
+    update('file-encrypt-key', encryption);
+    update('file-decrypt-key', decryption);
+    syncKeyMode();
+    const selected = select('file-encrypt-key').value;
+    const key = selected.startsWith('pair:') ? keys.find((k) => k.id === selected.slice(5)) : contacts.find((k) => k.id === selected.slice(8));
+    const note = key ? `Fingerprint: ${await fingerprintWords({ type: key.type, raw: key.pub })}. Check these words with the owner. The recipient needs the matching private key; a public-key image cannot decrypt files.` : '';
+    if (select('file-encrypt-key').value === selected) $('file-encrypt-key-info').textContent = note;
+  };
   const clearDownload = (id: string) => {
     const url = urls.get(id);
     if (url) URL.revokeObjectURL(url);
@@ -27,11 +73,16 @@ export function initFilesUi(siteBase: () => string): void {
     link.download = name;
   };
   const clearSent = () => {
+    encryptedOutput = null;
     clearDownload('download-encrypted-file');
     clearDownload('download-key-image');
+    clearDownload('download-file-base64');
     $('file-key-preview').replaceChildren();
     $<HTMLTextAreaElement>('file-share-message').value = '';
+    $<HTMLTextAreaElement>('file-base64-output').value = '';
+    $('file-base64-result').hidden = true;
     $('file-send-result').hidden = true;
+    $('download-key-image').hidden = true;
   };
   const clearReceived = () => {
     clearDownload('download-decrypted-file');
@@ -39,7 +90,7 @@ export function initFilesUi(siteBase: () => string): void {
     $('file-receive-result').hidden = true;
   };
   const busy = (value: boolean) => {
-    for (const control of $('panel-files').querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, button')) control.disabled = value;
+    for (const control of $('panel-files').querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>('input, select, button, textarea')) control.disabled = value;
     $('panel-files').setAttribute('aria-busy', String(value));
   };
   const progress = (verb: string, current: number) => (done: number, total: number) => {
@@ -56,41 +107,89 @@ export function initFilesUi(siteBase: () => string): void {
   };
   input('file-key-passcode').addEventListener('input', () => { clearSent(); updateStrength(); });
   input('encrypt-file').addEventListener('change', clearSent);
+  for (const [file, zone, button] of [
+    ['encrypt-file', 'encrypt-file-paste', 'btn-paste-encrypt-file'],
+    ['decrypt-file', 'decrypt-file-paste', 'btn-paste-decrypt-file'],
+    ['decrypt-key-image', 'decrypt-key-paste', 'btn-paste-decrypt-key'],
+  ]) initFilePaste(file, zone, button, status);
+  select('file-input-mode').addEventListener('change', () => { clearReceived(); syncKeyMode(); });
+  $('file-base64-input').addEventListener('input', clearReceived);
+  select('file-encrypt-key').addEventListener('change', () => {
+    clearSent();
+    input('file-key-passcode').value = '';
+    updateStrength();
+    syncKeyMode();
+    void refresh().catch((e) => status(e.message, true));
+  });
+  select('file-decrypt-key').addEventListener('change', () => {
+    clearReceived();
+    input('decrypt-file-passcode').value = '';
+    syncKeyMode();
+  });
+  $('btn-file-manage-keys').onclick = () => deps.showKeys();
+  $('btn-import-file-key-image').onclick = async () => {
+    const image = input('decrypt-key-image').files?.[0];
+    if (!image) return status('Choose the received key image first.', true);
+    const passcode = input('decrypt-file-passcode').value;
+    input('decrypt-file-passcode').value = '';
+    await deps.inspectKeyImage(image, passcode);
+  };
+  document.addEventListener('veilvia-keys-changed', () => void refresh().catch((e) => status(e.message, true)));
+  void refresh().catch((e) => status(e.message, true));
   for (const id of ['decrypt-file', 'decrypt-key-image', 'decrypt-file-passcode']) {
     input(id).addEventListener(id === 'decrypt-file-passcode' ? 'input' : 'change', clearReceived);
   }
   $('btn-encrypt-file').onclick = async () => {
     clearSent();
     const file = input('encrypt-file').files?.[0];
-    const passcode = input('file-key-passcode').value;
+    const selected = select('file-encrypt-key').value;
+    const passcode = selected ? '' : input('file-key-passcode').value;
     if (!file) return status('Choose a file to encrypt.', true);
-    if (!passcode.trim()) return status('Enter a passcode to protect the key image.', true);
-    if (strength(passcode).level === 'weak' && !input('file-key-weak').checked) {
+    if (!selected && !passcode.trim()) return status('Enter a passcode to protect the key image.', true);
+    if (!selected && strength(passcode).level === 'weak' && !input('file-key-weak').checked) {
       return status('Choose a stronger passcode or explicitly accept the weak passcode risk.', true);
     }
     const current = generation;
     busy(true);
-    status('Generating a random file key and protecting it with your passcode...');
+    status(selected ? 'Locking a fresh file key to the selected public key...' : 'Generating a random file key and protecting it with your passcode...');
     try {
-      const encrypted = await encryptDetachedFile(file, file.name, passcode, progress('Encrypting', current));
+      let recipient: PublicKey | undefined;
+      if (selected) {
+        const key = selected.startsWith('pair:')
+          ? (await listKeys()).find((k) => k.id === selected.slice(5))
+          : (await listContacts()).find((k) => k.id === selected.slice(8));
+        if (!key || key.type === 'ed25519') throw new Error('The selected encryption key is unavailable. Choose a saved encryption key again.');
+        recipient = { type: key.type, raw: key.pub };
+      }
+      const encrypted = await encryptDetachedFile(file, file.name, passcode, progress('Encrypting', current), recipient);
       if (current !== generation) return;
-      const canvas = rgbaToCanvas(encodeCodeArt(encrypted.keyPacket));
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', 'Passcode-protected file key image');
-      const png = await canvasToBlob(canvas);
-      if (current !== generation) return;
+      if (!selected) {
+        const canvas = rgbaToCanvas(encodeCodeArt(encrypted.keyPacket));
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', 'Passcode-protected file key image');
+        const png = await canvasToBlob(canvas);
+        if (current !== generation) return;
+        setDownload('download-key-image', png, 'file-key.png');
+        $('download-key-image').hidden = false;
+        $('file-key-preview').replaceChildren(canvas);
+      }
       setDownload('download-encrypted-file', encrypted.file, 'encrypted.vvfile');
-      setDownload('download-key-image', png, 'file-key.png');
-      $('file-key-preview').replaceChildren(canvas);
+      encryptedOutput = encrypted.file;
       const link = siteBase() + '#files';
       $<HTMLAnchorElement>('file-reveal-link').href = link;
       $('file-reveal-link').textContent = link;
-      $<HTMLTextAreaElement>('file-share-message').value =
-        `I sent you an encrypted file and a key image. Open ${link}, under "Decrypt a received file" choose the .vvfile attachment and the original key PNG, then enter the passcode I shared separately. Decrypt and save the file. You need both attachments; do not resize or convert the key image.`;
+      $('file-send-instructions').textContent = selected ? 'Send the encrypted file and this link:' : 'Send both downloads and this link:';
+      $('file-send-key-note').textContent = selected
+        ? 'Only the matching private key can decrypt this file. The recipient must already have it, or explicitly import a private-key transfer image in Your keys. A public-key image grants encryption access only. This file is not signed.'
+        : 'Keep both downloads: the random 256-bit file key is in the passcode-protected image, never in the link. Keep the original PNG unchanged. Losing the image or passcode means the file cannot be recovered. You can import the one-file key into Your keys. This file is not signed.';
+      $<HTMLTextAreaElement>('file-share-message').value = selected
+        ? `I sent you a file encrypted to your public key. Open ${link}, choose the .vvfile attachment and select your matching private key under Decryption key, then enter its local passphrase. If you have a private-key transfer image, explicitly import it in Your keys first. A public key alone cannot decrypt this file.`
+        : `I sent you an encrypted file and a key image. Open ${link}, under "Decrypt a received file" choose the .vvfile attachment and the original key PNG, then enter the passcode I shared separately. Decrypt and save the file. You need both attachments; do not resize or convert the key image.`;
       $('file-send-result').hidden = false;
       input('file-key-passcode').value = '';
       updateStrength();
-      status('File encrypted. Download and send both attachments with the website link; share the passcode separately.');
+      status(selected ? 'File encrypted to the selected public key. Send the encrypted attachment and link; the recipient needs its matching private key.'
+        : 'File encrypted. Download and send both attachments with the website link; share the passcode separately.');
     } catch (e) {
       if (current !== generation) return;
       clearSent();
@@ -101,18 +200,37 @@ export function initFilesUi(siteBase: () => string): void {
   };
   $('btn-decrypt-file').onclick = async () => {
     clearReceived();
-    const file = input('decrypt-file').files?.[0];
+    let file: Blob | undefined = input('decrypt-file').files?.[0];
+    const base64 = select('file-input-mode').value === 'base64';
     const image = input('decrypt-key-image').files?.[0];
+    const selected = select('file-decrypt-key').value;
     const passcode = input('decrypt-file-passcode').value;
-    if (!file || !image) return status('Choose both the encrypted file and its key image.', true);
-    if (!passcode.trim()) return status('Enter the key image passcode.', true);
+    if ((!base64 && !file) || (!selected && !image)) return status('Choose the encrypted file and a saved key or its one-file key image.', true);
+    if (base64 && !$<HTMLTextAreaElement>('file-base64-input').value.trim()) return status('Paste the complete Base64 encrypted file data.', true);
+    if (!passcode.trim()) return status(selected ? "Enter the saved key's local passphrase." : 'Enter the key image passcode.', true);
     const current = generation;
     busy(true);
-    status('Reading and unlocking the key image locally...');
+    status('Unlocking the decryption key locally...');
     try {
-      const packet = decodeCodeArt(await blobToRgba(image, 4096));
+      if (base64) file = await decodeEncryptedFileBase64($<HTMLTextAreaElement>('file-base64-input').value);
       if (current !== generation) return;
-      const decrypted = await decryptDetachedFile(file, packet, passcode, progress('Decrypting', current));
+      let packet: Uint8Array | null = null;
+      const identities: Identity[] = [];
+      if (selected.startsWith('pair:')) {
+        const key = (await listKeys()).find((k) => k.id === selected.slice(5) && k.type !== 'ed25519');
+        if (!key) throw new Error('That private key is no longer available.');
+        const identity = await unprotectKey(key, passcode);
+        if (!identity) throw new Error("The private key could not be unlocked. Check its local passphrase.");
+        identities.push(identity);
+      } else if (selected.startsWith('file:')) {
+        const key = (await listFileKeys()).find((k) => k.id === selected.slice(5));
+        if (!key) throw new Error('That one-file key is no longer available.');
+        packet = key.packet;
+      } else {
+        packet = decodeCodeArt(await blobToRgba(image!, 4096));
+      }
+      if (current !== generation) return;
+      const decrypted = await decryptDetachedFile(file!, packet, passcode, progress('Decrypting', current), identities);
       if (current !== generation) return;
       setDownload('download-decrypted-file', decrypted.file, decrypted.name);
       $('download-decrypted-file').textContent = `Save ${decrypted.name}`;
@@ -126,10 +244,36 @@ export function initFilesUi(siteBase: () => string): void {
       busy(false);
     }
   };
+  $('btn-file-base64').onclick = async () => {
+    if (!encryptedOutput) return;
+    const current = generation;
+    busy(true);
+    status('Encoding the encrypted file as Base64 locally...');
+    try {
+      const text = await encodeEncryptedFileBase64(encryptedOutput);
+      if (current !== generation) return;
+      $<HTMLTextAreaElement>('file-base64-output').value = text;
+      setDownload('download-file-base64', new Blob([text], { type: 'text/plain' }), 'encrypted.vvfile.b64.txt');
+      $('file-base64-result').hidden = false;
+      status('Base64 ready. Send the entire text with the same key image or saved-key instructions.');
+    } catch (e) {
+      if (current === generation) status((e as Error).message, true);
+    } finally { busy(false); }
+  };
+  $('btn-copy-file-base64').onclick = async () => {
+    const field = $<HTMLTextAreaElement>('file-base64-output');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status('Base64 encrypted file copied. Its key is still required for decryption.');
+    } catch {
+      field.select();
+      status('Copying was blocked. Copy the selected Base64 text manually or download the text file.', true);
+    }
+  };
   $('btn-copy-file-message').onclick = async () => {
     try {
       await navigator.clipboard.writeText($<HTMLTextAreaElement>('file-share-message').value);
-      status('Instructions and website link copied. Attach both downloads; share the passcode separately.');
+      status('Instructions and website link copied. Attach the download(s) described in the instructions.');
     } catch {
       status('Copying was blocked. Select and copy the displayed instructions instead.', true);
     }
@@ -139,6 +283,7 @@ export function initFilesUi(siteBase: () => string): void {
     clearSent();
     clearReceived();
     for (const id of ['encrypt-file', 'file-key-passcode', 'decrypt-file', 'decrypt-key-image', 'decrypt-file-passcode']) input(id).value = '';
+    $<HTMLTextAreaElement>('file-base64-input').value = '';
     updateStrength();
     status('Files, passcodes and download links cleared from this page.');
   };

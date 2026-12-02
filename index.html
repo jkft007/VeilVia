@@ -434,11 +434,21 @@
         <h3>Send a file</h3>
         <label for="encrypt-file">File to encrypt</label>
         <input id="encrypt-file" type="file" />
+        <div id="encrypt-file-paste" class="file-paste" tabindex="0" aria-label="Paste file to encrypt">
+          Paste an actual file here (Ctrl/Cmd+V), or <button id="btn-paste-encrypt-file" class="ghost small" type="button">Paste file from clipboard</button>
+        </div>
+        <p class="hint">Email attachment pasting depends on your email app exposing file bytes. If it only copies a name or link, download the attachment and choose it instead. Clipboard buttons may supply a generic filename; direct file pastes preserve the name when available.</p>
+        <label for="file-encrypt-key">Encryption key</label>
+        <select id="file-encrypt-key"><option value="">Generate a one-file key and passcode-protected image</option></select>
+        <p id="file-encrypt-key-info" class="hint"></p>
+        <button id="btn-file-manage-keys" class="ghost small" type="button">Create or import keys in Your keys</button>
+        <div id="file-image-passcode-row">
         <label for="file-key-passcode">Passcode to protect the key image</label>
         <input id="file-key-passcode" type="password" autocomplete="off" spellcheck="false" aria-describedby="file-key-help file-key-strength" />
         <p id="file-key-help" class="hint">Use at least five unrelated words, not a short PIN. Anyone with the image can try guesses offline. Share the passcode by a different route, not with the image and file.</p>
         <div id="file-key-strength" class="hint" role="status"></div>
         <label id="file-key-weak-row" class="check" hidden><input id="file-key-weak" type="checkbox" /> Use this weak passcode anyway (easier to guess)</label>
+        </div>
         <div class="actions">
           <button id="btn-encrypt-file" class="primary" type="button">Generate key &amp; encrypt file</button>
         </div>
@@ -448,20 +458,53 @@
             <a id="download-encrypted-file" class="btn-like" download="encrypted.vvfile">Download encrypted file</a>
             <a id="download-key-image" class="btn-like" download="file-key.png">Download key image</a>
           </div>
-          <p>Send <b>both downloads</b> and this link: <a id="file-reveal-link"></a>. Keep the key image as the original PNG attachment; do not resize or edit it.</p>
+          <button id="btn-file-base64" class="ghost" type="button">Encode encrypted file as Base64</button>
+          <div id="file-base64-result" hidden>
+            <label for="file-base64-output">Base64 encrypted file</label>
+            <textarea id="file-base64-output" rows="5" readonly spellcheck="false"></textarea>
+            <div class="row">
+              <button id="btn-copy-file-base64" class="ghost" type="button">Copy Base64</button>
+              <a id="download-file-base64" class="btn-like" download="encrypted.vvfile.b64.txt">Download Base64 text</a>
+            </div>
+            <p class="hint">Base64 is a text representation, not extra encryption, and is about a third larger. Send the entire text without truncation. The same key image or saved private key is still required.</p>
+          </div>
+          <p><span id="file-send-instructions">Send both downloads and this link:</span> <a id="file-reveal-link"></a>.</p>
           <label for="file-share-message">Message for your recipient (does not include the passcode)</label>
           <textarea id="file-share-message" rows="4" readonly></textarea>
           <button id="btn-copy-file-message" class="ghost" type="button">Copy instructions &amp; link</button>
-          <p class="hint">The random 256-bit file key is only in the passcode-protected image, never in the link. Keep both downloads: losing the image or passcode means the file cannot be recovered. This workflow does not sign files or verify who sent them.</p>
+          <p id="file-send-key-note" class="hint"></p>
         </div>
         <h3>Decrypt a received file</h3>
-        <p class="hint">Choose both attachments from the sender and enter the passcode they shared separately.</p>
-        <label for="decrypt-file">Encrypted file (.vvfile)</label>
-        <input id="decrypt-file" type="file" accept=".vvfile,application/octet-stream" />
+        <p class="hint">Use the sender's one-file key image, or select a saved private key. A public key alone cannot decrypt files.</p>
+        <label for="file-input-mode">Encrypted file input</label>
+        <select id="file-input-mode">
+          <option value="file">Choose or paste an encrypted file</option>
+          <option value="base64">Paste Base64 encrypted file data</option>
+        </select>
+        <div id="encrypted-file-input-row">
+          <label for="decrypt-file">Encrypted file (.vvfile)</label>
+          <input id="decrypt-file" type="file" accept=".vvfile,application/octet-stream" />
+          <div id="decrypt-file-paste" class="file-paste" tabindex="0" aria-label="Paste encrypted file">
+            Paste the encrypted file here (Ctrl/Cmd+V), or <button id="btn-paste-decrypt-file" class="ghost small" type="button">Paste file from clipboard</button>
+          </div>
+        </div>
+        <div id="encrypted-base64-input-row" hidden>
+          <label for="file-base64-input">Base64 encrypted file data</label>
+          <textarea id="file-base64-input" rows="5" spellcheck="false" autocomplete="off" placeholder="Paste the complete Base64 text here; line breaks are allowed"></textarea>
+          <p class="hint">Paste data, not a filename or website link. Base64 is decoded locally and the encrypted file must still authenticate with its key.</p>
+        </div>
+        <label for="file-decrypt-key">Decryption key</label>
+        <select id="file-decrypt-key"><option value="">Use a one-file key image</option></select>
+        <div id="file-received-image-row">
         <label for="decrypt-key-image">Key image (original PNG)</label>
         <input id="decrypt-key-image" type="file" accept="image/png,.png" />
-        <label for="decrypt-file-passcode">Key image passcode</label>
+        <div id="decrypt-key-paste" class="file-paste" tabindex="0" aria-label="Paste received key image">
+          Paste the key PNG here (Ctrl/Cmd+V), or <button id="btn-paste-decrypt-key" class="ghost small" type="button">Paste key image</button>
+        </div>
+        </div>
+        <label for="decrypt-file-passcode" id="decrypt-file-passcode-label">Key image passcode</label>
         <input id="decrypt-file-passcode" type="password" autocomplete="off" spellcheck="false" />
+        <button id="btn-import-file-key-image" class="ghost small" type="button">Read key image &amp; import into Your keys</button>
         <div class="actions">
           <button id="btn-decrypt-file" class="primary" type="button">Decrypt file</button>
           <button id="btn-clear-files" class="ghost" type="button">Clear files &amp; results</button>
@@ -475,22 +518,23 @@
       </section>
 
       <section id="panel-keys" class="card keys" role="tabpanel" hidden>
-        <p>An encryption key lets people send you a secret <b>without sharing a passphrase</b>. A separate <b>Ed25519 signing key</b> authenticates messages you send. Private keys stay in your browser, protected by a passphrase; backups contain only their encrypted form.</p>
+        <p>An encryption key pair lets people send you messages and files <b>without sharing a passphrase</b>. Public keys encrypt; only the matching private key decrypts. A separate <b>Ed25519 signing key</b> authenticates messages you send. Private keys are stored encrypted in this browser.</p>
         <ol class="steps">
           <li><b>Make a key</b> below (once).</li>
-          <li><b>Share its public half</b> (text, QR or link): anyone can have it.</li>
-          <li><b>Open what they send</b> on the Reveal tab with your key's passphrase, or a passkey.</li>
+          <li><b>Share its public half</b> (text, QR, link or passcode-protected image) with people who will encrypt files for you.</li>
+          <li><b>Open what they send</b> on Reveal for messages, or select your private key on Encrypt files for files.</li>
         </ol>
         <div id="key-status" class="status" role="status"></div>
 
         <h3>Your keys</h3>
         <div id="my-keys"></div>
+        <div id="my-file-keys"></div>
 
         <details class="more" id="key-make">
           <summary>Make a new key</summary>
           <label for="key-purpose">Purpose</label>
           <select id="key-purpose">
-            <option value="encryption">Receive secrets (X25519 or P-256)</option>
+            <option value="encryption">Decrypt files and messages (X25519 or P-256 key pair)</option>
             <option value="signing">Sign messages (Ed25519)</option>
           </select>
           <label for="key-label">Name <span class="hint">(just for you)</span></label>
@@ -508,6 +552,66 @@
           <label class="check" id="key-passkey-row" hidden><input id="key-passkey" type="checkbox" /> Also keep the passphrase safe with a passkey (fingerprint, face or PIN)</label>
           <div class="row"><button id="key-create" class="primary" type="button">Make my key</button></div>
         </details>
+
+        <div id="key-image-tools">
+          <details class="more" id="key-image-export">
+            <summary>Send a key in a passcode-protected image</summary>
+            <label for="key-image-export-key">Saved key</label>
+            <select id="key-image-export-key"><option value="">Choose a key</option></select>
+            <div id="key-image-kind-row">
+              <label for="key-image-kind">What the image contains</label>
+              <select id="key-image-kind">
+                <option value="public">Public key only (allows encryption, not decryption)</option>
+                <option value="private">Private key transfer (allows decryption)</option>
+              </select>
+            </div>
+            <div id="key-image-private-row" hidden>
+              <p class="warn">A private-key image gives its recipient control of this key and access to every file or message encrypted for it, past and future. Prefer exchanging public keys. Only transfer a private key when you intend to share that access.</p>
+              <label class="check"><input id="key-image-private-confirm" type="checkbox" /> I intend to transfer decryption access to this key</label>
+            </div>
+            <div id="key-image-unlock-row" hidden>
+              <label for="key-image-key-pass">Saved key's current passphrase</label>
+              <input id="key-image-key-pass" type="password" autocomplete="off" spellcheck="false" />
+            </div>
+            <label for="key-image-code">Image passcode (share separately)</label>
+            <input id="key-image-code" type="password" autocomplete="off" spellcheck="false" />
+            <p class="hint">Use at least five unrelated words. Image passcodes can be guessed offline. A private-key transfer is re-encrypted for this passcode; your local key passphrase is not shared.</p>
+            <label class="check" id="key-image-weak-row" hidden><input id="key-image-weak" type="checkbox" /> Use this weak image passcode anyway</label>
+            <button id="key-image-create" class="primary" type="button">Create key image</button>
+            <div id="key-image-export-result" hidden>
+              <div id="key-image-preview"></div>
+              <a id="key-image-download" class="btn-like" download="veilvia-key.png">Download key image</a>
+              <p class="hint">Send the original PNG attachment and the website link. Share its passcode separately. The recipient can read and explicitly import it below.</p>
+            </div>
+          </details>
+          <details class="more" id="key-image-import">
+            <summary>Import a key from an image</summary>
+            <label for="key-image-file">Passcode-protected key PNG</label>
+            <input id="key-image-file" type="file" accept="image/png,.png" />
+            <div id="key-image-paste" class="file-paste" tabindex="0" aria-label="Paste key image to import">
+              Paste the key PNG here (Ctrl/Cmd+V), or <button id="btn-paste-key-image" class="ghost small" type="button">Paste key image</button>
+            </div>
+            <label for="key-image-import-code">Image passcode</label>
+            <input id="key-image-import-code" type="password" autocomplete="off" spellcheck="false" />
+            <button id="key-image-read" class="ghost" type="button">Read key image</button>
+            <div id="key-image-import-preview" hidden>
+              <p id="key-image-import-info"></p>
+              <p class="hint">Compare this key's fingerprint with its owner through a trusted channel. An image or its label does not prove who sent it. Reading the image does not save the key.</p>
+              <label for="key-image-import-label">Name in Your keys</label>
+              <input id="key-image-import-label" type="text" maxlength="60" autocomplete="off" />
+              <div id="key-image-local-row" hidden>
+                <label for="key-image-local-pass">New local passphrase to protect the imported key</label>
+                <input id="key-image-local-pass" type="password" autocomplete="new-password" spellcheck="false" />
+                <label for="key-image-local-pass2">Type it again</label>
+                <input id="key-image-local-pass2" type="password" autocomplete="new-password" spellcheck="false" />
+                <label class="check" id="key-image-local-weak-row" hidden><input id="key-image-local-weak" type="checkbox" /> Use this weak local passphrase anyway</label>
+              </div>
+              <button id="key-image-save" class="primary" type="button">Import into Your keys</button>
+            </div>
+          </details>
+          <button id="key-images-clear" class="ghost small" type="button">Clear key-image previews &amp; passcodes</button>
+          <div id="key-image-status" class="status" role="status" aria-live="polite"></div>
+        </div>
 
         <h3>Contacts and trusted senders</h3>
         <p class="hint">Encryption contacts can receive secrets. Signing contacts identify senders only after you check their displayed fingerprint through a trusted channel (a call or in person) and mark it checked. A name or a valid signature alone is not proof of identity.</p>

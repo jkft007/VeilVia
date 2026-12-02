@@ -3,6 +3,7 @@ import { decodeCodeArt, encodeCodeArt } from '../src/codeart';
 import { openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
 import { decryptDetachedFile, encryptDetachedFile } from '../src/filecrypto';
 import { MODE_CODEART } from '../src/packet';
+import { generateKeyPair, importIdentity, type KeyType } from '../src/pubkey';
 
 const passcode = 'violet lantern otter meadow planet';
 const bytes = (blob: Blob) => blob.arrayBuffer().then((b) => new Uint8Array(b));
@@ -24,6 +25,31 @@ describe('separate encrypted files and passcode-protected key images', () => {
     expect(new TextDecoder().decode(await encrypted.file.arrayBuffer())).not.toContain('données');
     await expect(openPayload(packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
     await expect(decryptDetachedFile(encrypted.file, packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
+  });
+
+  describe.each<KeyType>(['x25519', 'p256'])('detached files with saved key pairs (%s)', (type) => {
+    it('encrypts using only the public key and decrypts only with its matching private key', async () => {
+      const pair = await generateKeyPair(type);
+      const identity = await importIdentity(pair.type, pair.raw, pair.pkcs8);
+      const other = await generateKeyPair(type);
+      const otherIdentity = await importIdentity(other.type, other.raw, other.pkcs8);
+      const original = data(4 * 1024 * 1024 + 17);
+      const a = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
+      const b = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
+      expect(new TextDecoder().decode(await a.file.slice(0, 8).arrayBuffer())).toBe('VVFILE02');
+      expect(Buffer.compare(await bytes(a.file.slice(0, 100)), await bytes(b.file.slice(0, 100)))).not.toBe(0);
+      await expect(decryptDetachedFile(a.file, null, '')).rejects.toThrow(/private key/);
+      await expect(decryptDetachedFile(a.file, a.keyPacket, passcode)).rejects.toThrow(/public key alone/);
+      await expect(decryptDetachedFile(a.file, null, '', undefined, [otherIdentity])).rejects.toThrow();
+      const restored = await decryptDetachedFile(a.file, null, '', undefined, [identity]);
+      expect(restored.name).toBe('recipient.bin');
+      expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
+      await expect(decryptDetachedFile(await replace(a.file, a.file.size - 1), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
+      await expect(decryptDetachedFile(await replace(a.file, 24), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
+      await expect(decryptDetachedFile(await replace(a.file, 42), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
+      await expect(decryptDetachedFile(await replace(a.file, 50), null, '', undefined, [identity])).rejects.toThrow();
+      await expect(decryptDetachedFile(new Blob([a.file, new Uint8Array([0])]), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
+    });
   });
 
   it('supports empty files, sanitises names and generates a new key for every file', async () => {

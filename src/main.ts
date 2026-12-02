@@ -19,7 +19,7 @@ import { startPreview, type Preview } from './capture';
 import { readText } from './ocr';
 import { strength } from './strength';
 import { checkLock, defaultStore, fingerprint, recordFailure, recordSuccess } from './throttle';
-import { getExpectedSender, getRecipients, getSigner, handleToHash, hasStoredKeys, initKeysUi, passphraseViaPasskey, storedPublicKeys } from './keysui';
+import { getExpectedSender, getRecipients, getSigner, handleToHash, hasStoredKeys, initKeysUi, passphraseViaPasskey, refreshKeys, storedPublicKeys } from './keysui';
 import { listContacts, unlockAll } from './keystore';
 import { senderStatus } from './signing';
 import { poofCanvas, wallyPeek } from './poof';
@@ -28,6 +28,7 @@ import { PasskeyError } from './passkey';
 import { photoPassFor } from './pubkey';
 import { initVaultUi, saveImages } from './vaultui';
 import { initFilesUi } from './filesui';
+import { initKeyImagesUi, inspectReceivedKeyImage } from './keyimagesui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || $<HTMLInputElement>('chk-motion').checked;
@@ -880,6 +881,7 @@ async function loadBlobs(blobs: Blob[]) {
 }
 
 document.addEventListener('paste', (e) => {
+  if (e.defaultPrevented || !$('panel-files').hidden) return;
   const files = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f);
   if (files.length && !$('panel-keys').hidden) return; // no picture is wanted on the keys tab
   if (files.length) {
@@ -1485,7 +1487,8 @@ initVaultUi({
   },
 });
 syncTabLine();
-initFilesUi(siteBase);
+initKeyImagesUi({ refreshKeys, showKeys: () => showTab('keys') });
+initFilesUi(siteBase, { showKeys: () => showTab('keys'), inspectKeyImage: inspectReceivedKeyImage });
 initKeysUi({ siteBase, showHideTab: () => { setExperience(false); showTab('hide'); }, showKeysTab: () => showTab('keys') });
 void handleToHash(location.hash);
 window.addEventListener('hashchange', () => void handleToHash(location.hash));

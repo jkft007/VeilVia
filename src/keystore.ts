@@ -36,6 +36,14 @@ export interface Contact {
   verified?: boolean; // signing fingerprint checked with its owner through a trusted channel
 }
 
+/** A key for one detached file, kept as a packet encrypted with a local passphrase. */
+export interface StoredFileKey {
+  id: string;
+  label: string;
+  packet: Uint8Array;
+  created: number;
+}
+
 const aad = (type: KeyType, pub: Uint8Array) => {
   const t = utf8('SecretTransport-key-v1|' + type + '|');
   const out = new Uint8Array(t.length + pub.length);
@@ -63,12 +71,33 @@ export async function protectKey(k: NewKey, label: string, passphrase: string): 
 
 /** Opens a stored key with a passphrase: the usable private key, or null if the passphrase is wrong. */
 export async function unprotectKey(s: StoredKey, passphrase: string): Promise<Identity | null> {
+  let pkcs8: Uint8Array | undefined;
   try {
     const key = await lockKey(passphrase, s.salt, s.kdf);
-    const pkcs8 = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: bs(s.iv), additionalData: bs(aad(s.type, s.pub)) }, key, bs(s.ct)));
+    pkcs8 = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: bs(s.iv), additionalData: bs(aad(s.type, s.pub)) }, key, bs(s.ct)));
     return await importIdentity(s.type, s.pub, pkcs8);
   } catch {
     return null;
+  } finally {
+    pkcs8?.fill(0);
+  }
+}
+
+/** Re-locks a key for an explicit transfer or import, without copying device-specific passkey access. */
+export async function reprotectKey(s: StoredKey, oldPassphrase: string, newPassphrase: string): Promise<StoredKey> {
+  if (!newPassphrase.trim()) throw new KeyStoreError('Choose a passphrase to protect this key.');
+  const key = await lockKey(oldPassphrase, s.salt, s.kdf);
+  let pkcs8: Uint8Array;
+  try {
+    pkcs8 = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: bs(s.iv), additionalData: bs(aad(s.type, s.pub)) }, key, bs(s.ct)));
+  } catch {
+    throw new KeyStoreError("That is not this key's passphrase.");
+  }
+  try {
+    const protectedKey = await protectKey({ type: s.type, raw: s.pub, pkcs8 }, s.label, newPassphrase);
+    return { ...protectedKey, created: s.created };
+  } finally {
+    pkcs8.fill(0);
   }
 }
 
@@ -164,17 +193,18 @@ const DB_NAME = 'secrettransport-keys';
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new KeyStoreError('This browser cannot save keys here (private browsing can block it).'));
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore('keys', { keyPath: 'id' });
-      req.result.createObjectStore('contacts', { keyPath: 'id' });
+      for (const store of ['keys', 'contacts', 'fileKeys']) {
+        if (!req.result.objectStoreNames.contains(store)) req.result.createObjectStore(store, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(new KeyStoreError('This browser would not open its key storage (private browsing can block it).'));
   });
 }
 
-async function run<T>(store: 'keys' | 'contacts', mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+async function run<T>(store: 'keys' | 'contacts' | 'fileKeys', mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   const db = await openDb();
   try {
     return await new Promise<T>((resolve, reject) => {
@@ -195,6 +225,9 @@ export const deleteKey = (id: string): Promise<unknown> => run('keys', 'readwrit
 export const listContacts = (): Promise<Contact[]> => run<Contact[]>('contacts', 'readonly', (s) => s.getAll()).then((a) => a.sort((x, y) => x.label.localeCompare(y.label)));
 export const saveContact = (c: Contact): Promise<unknown> => run('contacts', 'readwrite', (s) => s.put(c));
 export const deleteContact = (id: string): Promise<unknown> => run('contacts', 'readwrite', (s) => s.delete(id));
+export const listFileKeys = (): Promise<StoredFileKey[]> => run<StoredFileKey[]>('fileKeys', 'readonly', (s) => s.getAll()).then((a) => a.sort((x, y) => x.created - y.created));
+export const saveFileKey = (k: StoredFileKey): Promise<unknown> => run('fileKeys', 'readwrite', (s) => s.put(k));
+export const deleteFileKey = (id: string): Promise<unknown> => run('fileKeys', 'readwrite', (s) => s.delete(id));
 
 /** Opens every stored key that this passphrase unlocks (a passphrase that opens none gives an empty list). */
 export async function unlockAll(passphrase: string): Promise<Identity[]> {
