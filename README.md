@@ -71,6 +71,19 @@ Public signing exposes the signing key to anyone who extracts the packet. Encryp
 Encryption: AES-256-GCM, key from the passphrase via Argon2id (64 MiB, 3 passes), Reed-Solomon error correction. The reveal is animated, with 85 styles (thirteen that show the image or QR code and then destroy it), leaving the message in the middle. In advanced sending the sender can pick one: the choice is stored inside the encrypted data, so only someone who can decrypt can see it, and it is played when the recipient reveals the secret. The recipient can still override it from the animation menu, and images with no choice get a random one. Advanced sending can also disable animation.
 
 ## Files and documents
+### Separate encrypted file and key image
+
+Use the **Encrypt files** tab to send any file type as a separate encrypted attachment rather than squeeze its contents into images.
+
+1. Choose the file, enter a strong passcode, and press **Generate key & encrypt file**. The browser generates a fresh random 256-bit key, encrypts the file, and protects the key in a code-art PNG with your passcode (Argon2id + AES-256-GCM).
+2. Download **both** `encrypted.vvfile` and `file-key.png`. Send them with the displayed website link (or use **Copy instructions & link**). Send the passcode by a separate trusted route. Keep the key PNG unchanged as an attachment.
+3. The recipient opens the link, which selects **Encrypt files**, and under **Decrypt a received file** chooses both attachments and enters the passcode. **Decrypt file** then offers **Save [original filename]**. Nothing is uploaded or opened automatically.
+4. **Clear files & results** releases download links and removes selected files and passcodes from the page; it does not delete downloaded copies. Decrypted downloads remain available until cleared or the page is left.
+
+The file name and contents are encrypted using AES-256-GCM in authenticated 4 MiB chunks; reordered, changed, missing or extra chunks are rejected before any download is offered. Each encryption gets a new key and random file identifier, and mismatched key images are refused. The website link contains no key, passcode or encrypted file data. This workflow does not use the 8 MB image-secret limit or compress/resize your file, but files must still fit available browser memory. The file's approximate size is visible. There is no sender signature, expiry or self-destruct timer in this workflow. Passcodes can be guessed offline, so use at least five unrelated words, not a short PIN. Losing the key image or passcode means the file cannot be recovered; decryption does not prove a file is safe to open.
+
+### Hide the whole file in images
+
 Choose **File** on the Hide tab to hide a PDF, spreadsheet, key file, zip or anything else instead of text. The file name and contents are both encrypted, and the recipient gets a **Save file** button (files are never opened automatically; executable-type files get an extra warning). Rough single-image limits per style: lossless photo ~400 KB (advanced only), code art ~58 KB (images get big above 8 KB), JPEG-safe photo ~3 KB, QR ~1.6 KB, fake QR ~350 bytes. Signing and other settings use some of that room. Simple sending automatically splits larger secrets across images; advanced sending offers a splitting checkbox and shows capacity hints.
 
 ## Hiding a picture itself

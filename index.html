@@ -32,6 +32,7 @@
       <div class="tabs" role="tablist">
         <button id="tab-hide" role="tab" aria-selected="true" aria-controls="panel-hide">Hide a secret</button>
         <button id="tab-reveal" role="tab" aria-selected="false" aria-controls="panel-reveal">Reveal a secret</button>
+        <button id="tab-files" role="tab" aria-selected="false" aria-controls="panel-files">Encrypt files</button>
         <button id="tab-read" role="tab" aria-selected="false" aria-controls="panel-read" hidden>Read message</button>
         <button id="tab-keys" role="tab" aria-selected="false" aria-controls="panel-keys">My keys</button>
         <button id="tab-saved" class="advanced-only" role="tab" aria-selected="false" aria-controls="panel-saved">Saved secrets</button>
@@ -425,6 +426,52 @@
             <span id="timer" class="hint"></span>
           </div>
         </div>
+      </section>
+
+      <section id="panel-files" class="card" role="tabpanel" aria-labelledby="tab-files" hidden>
+        <h2>Encrypt a file, send its key as an image</h2>
+        <p>Keep the encrypted file separate from its key image. Any file type works, without the image capacity or 8 MB secret limit. Everything happens locally; large files still need enough browser memory.</p>
+        <h3>Send a file</h3>
+        <label for="encrypt-file">File to encrypt</label>
+        <input id="encrypt-file" type="file" />
+        <label for="file-key-passcode">Passcode to protect the key image</label>
+        <input id="file-key-passcode" type="password" autocomplete="off" spellcheck="false" aria-describedby="file-key-help file-key-strength" />
+        <p id="file-key-help" class="hint">Use at least five unrelated words, not a short PIN. Anyone with the image can try guesses offline. Share the passcode by a different route, not with the image and file.</p>
+        <div id="file-key-strength" class="hint" role="status"></div>
+        <label id="file-key-weak-row" class="check" hidden><input id="file-key-weak" type="checkbox" /> Use this weak passcode anyway (easier to guess)</label>
+        <div class="actions">
+          <button id="btn-encrypt-file" class="primary" type="button">Generate key &amp; encrypt file</button>
+        </div>
+        <div id="file-send-result" hidden>
+          <div id="file-key-preview"></div>
+          <div class="row">
+            <a id="download-encrypted-file" class="btn-like" download="encrypted.vvfile">Download encrypted file</a>
+            <a id="download-key-image" class="btn-like" download="file-key.png">Download key image</a>
+          </div>
+          <p>Send <b>both downloads</b> and this link: <a id="file-reveal-link"></a>. Keep the key image as the original PNG attachment; do not resize or edit it.</p>
+          <label for="file-share-message">Message for your recipient (does not include the passcode)</label>
+          <textarea id="file-share-message" rows="4" readonly></textarea>
+          <button id="btn-copy-file-message" class="ghost" type="button">Copy instructions &amp; link</button>
+          <p class="hint">The random 256-bit file key is only in the passcode-protected image, never in the link. Keep both downloads: losing the image or passcode means the file cannot be recovered. This workflow does not sign files or verify who sent them.</p>
+        </div>
+        <h3>Decrypt a received file</h3>
+        <p class="hint">Choose both attachments from the sender and enter the passcode they shared separately.</p>
+        <label for="decrypt-file">Encrypted file (.vvfile)</label>
+        <input id="decrypt-file" type="file" accept=".vvfile,application/octet-stream" />
+        <label for="decrypt-key-image">Key image (original PNG)</label>
+        <input id="decrypt-key-image" type="file" accept="image/png,.png" />
+        <label for="decrypt-file-passcode">Key image passcode</label>
+        <input id="decrypt-file-passcode" type="password" autocomplete="off" spellcheck="false" />
+        <div class="actions">
+          <button id="btn-decrypt-file" class="primary" type="button">Decrypt file</button>
+          <button id="btn-clear-files" class="ghost" type="button">Clear files &amp; results</button>
+        </div>
+        <div id="file-receive-result" hidden>
+          <a id="download-decrypted-file" class="btn-like">Save decrypted file</a>
+          <p class="warn">Only open files from someone you trust. Decryption does not prove a file is safe; executable files and documents can contain harmful content. Files are never opened automatically.</p>
+          <p class="hint">The decrypted download stays available until you clear it or leave the page. Saved downloads are not cleared by the website.</p>
+        </div>
+        <div id="file-crypto-status" class="status" role="status" aria-live="polite"></div>
       </section>
 
       <section id="panel-keys" class="card keys" role="tabpanel" hidden>

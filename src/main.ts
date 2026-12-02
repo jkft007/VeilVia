@@ -27,6 +27,7 @@ import { localVoices, speak, speechAvailable, stopSpeaking } from './speech';
 import { PasskeyError } from './passkey';
 import { photoPassFor } from './pubkey';
 import { initVaultUi, saveImages } from './vaultui';
+import { initFilesUi } from './filesui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || $<HTMLInputElement>('chk-motion').checked;
@@ -51,8 +52,8 @@ $('experience-toggle').onclick = () => {
 };
 
 // ---- tabs -------------------------------------------------------------------
-type Tab = 'hide' | 'reveal' | 'read' | 'keys' | 'saved';
-const TABS: Tab[] = ['hide', 'reveal', 'read', 'keys', 'saved'];
+type Tab = 'hide' | 'reveal' | 'files' | 'read' | 'keys' | 'saved';
+const TABS: Tab[] = ['hide', 'reveal', 'files', 'read', 'keys', 'saved'];
 // The line joining the tab dots runs from the middle of the first tab to the middle of the last, however many are shown.
 function syncTabLine() {
   const shown = TABS.filter((t) => !$(`tab-${t}`).hidden && getComputedStyle($(`tab-${t}`)).display !== 'none').length;
@@ -69,6 +70,7 @@ function showTab(which: Tab) {
 }
 $('tab-hide').onclick = () => showTab('hide');
 $('tab-reveal').onclick = () => showTab('reveal');
+$('tab-files').onclick = () => showTab('files');
 $('tab-read').onclick = () => showTab('read');
 $('btn-read-another').onclick = () => {
   showTab('reveal');
@@ -1428,6 +1430,7 @@ $('btn-ocr-cancel').onclick = () => {
   setStatus($('ocr-status'), '');
 };
 $('tab-reveal').addEventListener('click', stopOcrCamera);
+$('tab-files').addEventListener('click', stopOcrCamera);
 $('tab-keys').addEventListener('click', stopOcrCamera);
 $('tab-saved').addEventListener('click', stopOcrCamera);
 document.addEventListener('visibilitychange', () => document.hidden && stopOcrCamera());
@@ -1455,9 +1458,9 @@ function loadFromLink(): boolean {
 }
 const openFromHash = () => {
   if (loadFromLink()) return;
-  showTab(location.hash === '#reveal' ? 'reveal' : 'hide');
+  showTab(location.hash === '#files' ? 'files' : location.hash === '#reveal' ? 'reveal' : 'hide');
 };
-if (location.hash === '#reveal' || location.hash.startsWith('#q=')) openFromHash();
+if (location.hash === '#files' || location.hash === '#reveal' || location.hash.startsWith('#q=')) openFromHash();
 window.addEventListener('hashchange', openFromHash);
 
 // Public keys: the keys section, the recipient picker, and links like #to=stpub1:… that fill in a recipient.
@@ -1482,6 +1485,7 @@ initVaultUi({
   },
 });
 syncTabLine();
+initFilesUi(siteBase);
 initKeysUi({ siteBase, showHideTab: () => { setExperience(false); showTab('hide'); }, showKeysTab: () => showTab('keys') });
 void handleToHash(location.hash);
 window.addEventListener('hashchange', () => void handleToHash(location.hash));
@@ -1632,5 +1636,6 @@ $('btn-scan-stop').onclick = () => {
 };
 document.addEventListener('visibilitychange', () => document.hidden && stopScan());
 $('tab-hide').addEventListener('click', stopScan);
+$('tab-files').addEventListener('click', stopScan);
 $('tab-keys').addEventListener('click', stopScan);
 $('tab-saved').addEventListener('click', stopScan);
