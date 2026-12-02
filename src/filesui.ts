@@ -6,6 +6,29 @@ import { listContacts, listFileKeys, listKeys, unprotectKey } from './keystore';
 import { fingerprintWords, type Identity, type PublicKey } from './pubkey';
 import { strength } from './strength';
 
+type FileTab = 'encrypt' | 'decrypt';
+const FILE_TABS: FileTab[] = ['encrypt', 'decrypt'];
+let activeFileTab: FileTab = 'encrypt';
+
+export function fileTabFromHash(hash: string): FileTab | null {
+  if (hash === '#files/encrypt') return 'encrypt';
+  if (hash === '#files/decrypt' || hash === '#files') return 'decrypt';
+  return null;
+}
+
+export const fileTabHash = (tab: FileTab = activeFileTab) => `#files/${tab}`;
+
+export function showFileTab(which: FileTab = activeFileTab): void {
+  activeFileTab = which;
+  for (const tab of FILE_TABS) {
+    const selected = tab === which;
+    const button = document.getElementById(`file-tab-${tab}`)!;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    document.getElementById(`file-panel-${tab}`)!.hidden = !selected;
+  }
+}
+
 export function initFilesUi(siteBase: () => string, deps: {
   showKeys: () => void;
   inspectKeyImage: (file: File, passcode: string) => Promise<void>;
@@ -13,6 +36,24 @@ export function initFilesUi(siteBase: () => string, deps: {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const input = (id: string) => $<HTMLInputElement>(id);
   const select = (id: string) => $<HTMLSelectElement>(id);
+  const selectTab = (tab: FileTab) => {
+    showFileTab(tab);
+    if (location.hash !== fileTabHash(tab)) location.hash = fileTabHash(tab);
+  };
+  for (const [index, tab] of FILE_TABS.entries()) {
+    const button = $(`file-tab-${tab}`);
+    button.onclick = () => selectTab(tab);
+    button.onkeydown = (event) => {
+      let next: FileTab;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') next = FILE_TABS[1 - index];
+      else if (event.key === 'Home') next = 'encrypt';
+      else if (event.key === 'End') next = 'decrypt';
+      else return;
+      event.preventDefault();
+      selectTab(next);
+      $(`file-tab-${next}`).focus();
+    };
+  }
   const status = (message: string, error = false) => {
     $('file-crypto-status').textContent = message;
     $('file-crypto-status').classList.toggle('error', error);
@@ -175,7 +216,7 @@ export function initFilesUi(siteBase: () => string, deps: {
       }
       setDownload('download-encrypted-file', encrypted.file, 'encrypted.vvfile');
       encryptedOutput = encrypted.file;
-      const link = siteBase() + '#files';
+      const link = siteBase() + fileTabHash('decrypt');
       $<HTMLAnchorElement>('file-reveal-link').href = link;
       $('file-reveal-link').textContent = link;
       $('file-send-instructions').textContent = selected ? 'Send the encrypted file and this link:' : 'Send both downloads and this link:';
@@ -184,7 +225,7 @@ export function initFilesUi(siteBase: () => string, deps: {
         : 'Keep both downloads: the random 256-bit file key is in the passcode-protected image, never in the link. Keep the original PNG unchanged. Losing the image or passcode means the file cannot be recovered. You can import the one-file key into Your keys. This file is not signed.';
       $<HTMLTextAreaElement>('file-share-message').value = selected
         ? `I sent you a file encrypted to your public key. Open ${link}, choose the .vvfile attachment and select your matching private key under Decryption key, then enter its local passphrase. If you have a private-key transfer image, explicitly import it in Your keys first. A public key alone cannot decrypt this file.`
-        : `I sent you an encrypted file and a key image. Open ${link}, under "Decrypt a received file" choose the .vvfile attachment and the original key PNG, then enter the passcode I shared separately. Decrypt and save the file. You need both attachments; do not resize or convert the key image.`;
+        : `I sent you an encrypted file and a key image. Open ${link}, on "Decrypt file" choose the .vvfile attachment and the original key PNG, then enter the passcode I shared separately. Decrypt and save the file. You need both attachments; do not resize or convert the key image.`;
       $('file-send-result').hidden = false;
       input('file-key-passcode').value = '';
       updateStrength();

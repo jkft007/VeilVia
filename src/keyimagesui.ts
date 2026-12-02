@@ -221,7 +221,7 @@ export function initKeyImagesUi(deps: { refreshKeys: () => Promise<void>; showKe
       await refresh();
       status(duplicate ? 'This key is already saved. Its existing name and protection were not changed.'
         : opened.kind === 'public' ? 'Public key imported under Contacts. Select it to encrypt files; it cannot decrypt files.'
-          : 'Key imported into Your keys. Select it under Decryption key on Encrypt files and enter its new local passphrase.');
+          : 'Key imported into Your keys. Select it under Decryption key in Files > Decrypt file and enter its new local passphrase.');
     } catch (e) {
       if (current === generation) status((e as Error).message, true);
     } finally { busy(false); }

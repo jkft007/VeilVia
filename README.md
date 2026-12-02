@@ -73,11 +73,11 @@ Encryption: AES-256-GCM, key from the passphrase via Argon2id (64 MiB, 3 passes)
 ## Files and documents
 ### Separate encrypted file and key image
 
-Use the **Encrypt files** tab to send any file type as a separate encrypted attachment rather than squeeze its contents into images.
+Open **Files**, then choose the **Encrypt file** or **Decrypt file** sub-tab. They show separate controls and preserve your inputs and results when switching. Use **Encrypt file** to send any file type as a separate encrypted attachment rather than squeeze its contents into images.
 
 1. Choose the file, enter a strong passcode, and press **Generate key & encrypt file**. The browser generates a fresh random 256-bit key, encrypts the file, and protects the key in a code-art PNG with your passcode (Argon2id + AES-256-GCM).
 2. Download **both** `encrypted.vvfile` and `file-key.png`. Send them with the displayed website link (or use **Copy instructions & link**). Send the passcode by a separate trusted route. Keep the key PNG unchanged as an attachment.
-3. The recipient opens the link, which selects **Encrypt files**, and under **Decrypt a received file** chooses both attachments and enters the passcode. **Decrypt file** then offers **Save [original filename]**. Nothing is uploaded or opened automatically.
+3. The recipient opens the link, which selects **Files → Decrypt file**, chooses both attachments and enters the passcode. **Decrypt file** then offers **Save [original filename]**. Nothing is uploaded or opened automatically.
 4. **Clear files & results** releases download links and removes selected files and passcodes from the page; it does not delete downloaded copies. Decrypted downloads remain available until cleared or the page is left.
 
 The file name and contents are encrypted using AES-256-GCM in authenticated 4 MiB chunks; reordered, changed, missing or extra chunks are rejected before any download is offered. Each encryption gets a new key and random file identifier, and mismatched key images are refused. The website link contains no key, passcode or encrypted file data. This workflow does not use the 8 MB image-secret limit or compress/resize your file, but files must still fit available browser memory. The file's approximate size is visible. There is no sender signature, expiry or self-destruct timer in this workflow. Passcodes can be guessed offline, so use at least five unrelated words, not a short PIN. Losing the key image or passcode means the file cannot be recovered; decryption does not prove a file is safe to open.
@@ -86,8 +86,8 @@ The file name and contents are encrypted using AES-256-GCM in authenticated 4 Mi
 
 1. In **My keys → Your keys → Make a new key**, choose **Decrypt files and messages** and protect the key pair with a strong local passphrase. Existing X25519 and P-256 encryption keys work too; signing keys do not.
 2. Select your key under **Send a key in a passcode-protected image**, leave **Public key only** selected, choose an image passcode and create the PNG. Give it to the person who will encrypt files for you, and share the passcode separately.
-3. They read it under **Import a key from an image**, check the displayed fingerprint with you through a trusted channel, and explicitly press **Import into Your keys**. Public keys are saved under Contacts and appear in **Encrypt files → Encryption key**. They encrypt to your public key and send the `.vvfile` attachment and website link.
-4. You choose the file and your saved private key under **Decryption key**, then enter its local passphrase. No per-file image or shared passcode is needed for saved-key files.
+3. They read it under **Import a key from an image**, check the displayed fingerprint with you through a trusted channel, and explicitly press **Import into Your keys**. Public keys are saved under Contacts and appear in **Files → Encrypt file → Encryption key**. They encrypt to your public key and send the `.vvfile` attachment and website link.
+4. In **Files → Decrypt file**, you choose the file and your saved private key under **Decryption key**, then enter its local passphrase. No per-file image or shared passcode is needed for saved-key files.
 
 **Public keys cannot decrypt.** If you deliberately want to give another person your decryption key, choose **Private key transfer**, confirm the access warning, and enter the key's current passphrase and a separate strong image passcode. This gives the recipient access to **all past and future files and messages encrypted for that key**, not just one attachment. It does not expose your local key passphrase. The recipient reads the image and chooses a new local passphrase when explicitly importing it into Your keys; they can then select it to decrypt files. Prefer exchanging public keys rather than private keys.
 
@@ -97,9 +97,11 @@ Saved-key files use `VVFILE02`, embedding the file key encrypted to the selected
 
 ### Paste attachments or send Base64 text
 
-On **Encrypt files**, focus the labelled paste area and press **Ctrl/Cmd+V** to paste the file to encrypt, the encrypted attachment to decrypt, or its key PNG. **Paste file from clipboard** and **Paste key image** buttons are also available, including for key-image import under My keys. Direct file pastes preserve the filename when the clipboard supplies it; clipboard buttons may supply a generic name. Some email apps copy only an attachment name or link, not its bytes: in that case, download and choose the attachment instead. The site does not follow copied links or treat filenames as files. Browser clipboard permissions and supported formats vary.
+In the appropriate **Files** sub-tab, focus the labelled paste area and press **Ctrl/Cmd+V** to paste the file to encrypt, the encrypted attachment to decrypt, or its key PNG. **Paste file from clipboard** and **Paste key image** buttons are also available, including for key-image import under My keys. Direct file pastes preserve the filename when the clipboard supplies it; clipboard buttons may supply a generic name. Some email apps copy only an attachment name or link, not its bytes: in that case, download and choose the attachment instead. The site does not follow copied links or treat filenames as files. Browser clipboard permissions and supported formats vary.
 
 After encrypting, press **Encode encrypted file as Base64**, then **Copy Base64** or download `encrypted.vvfile.b64.txt`. The recipient selects **Encrypted file input → Paste Base64 encrypted file data**, pastes the complete text (line breaks are accepted), and uses the same key image or saved private key to decrypt. Base64 is about a third larger and is not additional encryption. Incomplete or changed files must still pass the normal authentication checks. All conversion is local; very large Base64 text still needs enough browser memory.
+
+The file sub-tabs support arrow keys and Home/End. Links ending in `#files/encrypt` or `#files/decrypt` open the corresponding sub-tab; older `#files` recipient links still open decryption.
 
 ### Hide the whole file in images
 

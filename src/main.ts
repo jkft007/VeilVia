@@ -27,7 +27,7 @@ import { localVoices, speak, speechAvailable, stopSpeaking } from './speech';
 import { PasskeyError } from './passkey';
 import { photoPassFor } from './pubkey';
 import { initVaultUi, saveImages } from './vaultui';
-import { initFilesUi } from './filesui';
+import { fileTabFromHash, fileTabHash, initFilesUi, showFileTab } from './filesui';
 import { initKeyImagesUi, inspectReceivedKeyImage } from './keyimagesui';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -63,6 +63,7 @@ function syncTabLine() {
 function showTab(which: Tab) {
   if (which === 'saved' && simpleSend()) which = 'hide';
   if (which === 'read') $('tab-read').hidden = false;
+  if (which === 'files') showFileTab(fileTabFromHash(location.hash) ?? undefined);
   for (const t of TABS) {
     $(`tab-${t}`).setAttribute('aria-selected', String(t === which));
     $(`panel-${t}`).hidden = t !== which;
@@ -71,7 +72,10 @@ function showTab(which: Tab) {
 }
 $('tab-hide').onclick = () => showTab('hide');
 $('tab-reveal').onclick = () => showTab('reveal');
-$('tab-files').onclick = () => showTab('files');
+$('tab-files').onclick = () => {
+  showTab('files');
+  if (location.hash !== fileTabHash()) location.hash = fileTabHash();
+};
 $('tab-read').onclick = () => showTab('read');
 $('btn-read-another').onclick = () => {
   showTab('reveal');
@@ -1460,9 +1464,9 @@ function loadFromLink(): boolean {
 }
 const openFromHash = () => {
   if (loadFromLink()) return;
-  showTab(location.hash === '#files' ? 'files' : location.hash === '#reveal' ? 'reveal' : 'hide');
+  showTab(fileTabFromHash(location.hash) ? 'files' : location.hash === '#reveal' ? 'reveal' : 'hide');
 };
-if (location.hash === '#files' || location.hash === '#reveal' || location.hash.startsWith('#q=')) openFromHash();
+if (fileTabFromHash(location.hash) || location.hash === '#reveal' || location.hash.startsWith('#q=')) openFromHash();
 window.addEventListener('hashchange', openFromHash);
 
 // Public keys: the keys section, the recipient picker, and links like #to=stpub1:… that fill in a recipient.

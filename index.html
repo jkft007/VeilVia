@@ -32,7 +32,7 @@
       <div class="tabs" role="tablist">
         <button id="tab-hide" role="tab" aria-selected="true" aria-controls="panel-hide">Hide a secret</button>
         <button id="tab-reveal" role="tab" aria-selected="false" aria-controls="panel-reveal">Reveal a secret</button>
-        <button id="tab-files" role="tab" aria-selected="false" aria-controls="panel-files">Encrypt files</button>
+        <button id="tab-files" role="tab" aria-selected="false" aria-controls="panel-files">Files</button>
         <button id="tab-read" role="tab" aria-selected="false" aria-controls="panel-read" hidden>Read message</button>
         <button id="tab-keys" role="tab" aria-selected="false" aria-controls="panel-keys">My keys</button>
         <button id="tab-saved" class="advanced-only" role="tab" aria-selected="false" aria-controls="panel-saved">Saved secrets</button>
@@ -429,9 +429,13 @@
       </section>
 
       <section id="panel-files" class="card" role="tabpanel" aria-labelledby="tab-files" hidden>
-        <h2>Encrypt a file, send its key as an image</h2>
+        <div class="file-tabs" role="tablist" aria-label="File tools">
+          <button id="file-tab-encrypt" role="tab" type="button" aria-selected="true" aria-controls="file-panel-encrypt">Encrypt file</button>
+          <button id="file-tab-decrypt" role="tab" type="button" aria-selected="false" aria-controls="file-panel-decrypt" tabindex="-1">Decrypt file</button>
+        </div>
+        <div id="file-panel-encrypt" role="tabpanel" aria-labelledby="file-tab-encrypt">
+        <h2>Encrypt a file</h2>
         <p>Keep the encrypted file separate from its key image. Any file type works, without the image capacity or 8 MB secret limit. Everything happens locally; large files still need enough browser memory.</p>
-        <h3>Send a file</h3>
         <label for="encrypt-file">File to encrypt</label>
         <input id="encrypt-file" type="file" />
         <div id="encrypt-file-paste" class="file-paste" tabindex="0" aria-label="Paste file to encrypt">
@@ -474,7 +478,9 @@
           <button id="btn-copy-file-message" class="ghost" type="button">Copy instructions &amp; link</button>
           <p id="file-send-key-note" class="hint"></p>
         </div>
-        <h3>Decrypt a received file</h3>
+        </div>
+        <div id="file-panel-decrypt" role="tabpanel" aria-labelledby="file-tab-decrypt" hidden>
+        <h2>Decrypt a file</h2>
         <p class="hint">Use the sender's one-file key image, or select a saved private key. A public key alone cannot decrypt files.</p>
         <label for="file-input-mode">Encrypted file input</label>
         <select id="file-input-mode">
@@ -507,12 +513,15 @@
         <button id="btn-import-file-key-image" class="ghost small" type="button">Read key image &amp; import into Your keys</button>
         <div class="actions">
           <button id="btn-decrypt-file" class="primary" type="button">Decrypt file</button>
-          <button id="btn-clear-files" class="ghost" type="button">Clear files &amp; results</button>
         </div>
         <div id="file-receive-result" hidden>
           <a id="download-decrypted-file" class="btn-like">Save decrypted file</a>
           <p class="warn">Only open files from someone you trust. Decryption does not prove a file is safe; executable files and documents can contain harmful content. Files are never opened automatically.</p>
           <p class="hint">The decrypted download stays available until you clear it or leave the page. Saved downloads are not cleared by the website.</p>
+        </div>
+        </div>
+        <div class="actions">
+          <button id="btn-clear-files" class="ghost" type="button">Clear files &amp; results</button>
         </div>
         <div id="file-crypto-status" class="status" role="status" aria-live="polite"></div>
       </section>
@@ -522,7 +531,7 @@
         <ol class="steps">
           <li><b>Make a key</b> below (once).</li>
           <li><b>Share its public half</b> (text, QR, link or passcode-protected image) with people who will encrypt files for you.</li>
-          <li><b>Open what they send</b> on Reveal for messages, or select your private key on Encrypt files for files.</li>
+          <li><b>Open what they send</b> on Reveal for messages, or select your private key in Files → Decrypt file for files.</li>
         </ol>
         <div id="key-status" class="status" role="status"></div>
 
