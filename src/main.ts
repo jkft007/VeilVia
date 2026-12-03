@@ -209,7 +209,7 @@ $('pass-gen').onclick = () => {
 type Mode = 'codeart' | 'qr' | 'fakeqr' | 'photo' | 'microdot' | 'points';
 const currentMode = () => $<HTMLSelectElement>('mode').value as Mode;
 const MODE_HELP: Record<Mode, string> = {
-  points: 'Choose or generate a picture, then select 6 to 16 different grid regions in a secret order. Your recipient repeats that order to unlock the original PNG. Zoom changes the view, not the selected regions. Picture patterns are guessable; local retry and expiry rules cannot stop offline attacks.',
+  points: 'Choose or generate a picture, then select 6 to 16 points in a secret order. You can click the same grid region more than once; each click is another step. Your recipient repeats that sequence to unlock the original PNG. Zoom changes the view, not the selected regions. Picture patterns are guessable; local retry and expiry rules cannot stop offline attacks.',
   codeart: 'A colourful mosaic. Survives JPEG compression, resizing and screenshots, so it works in nearly every app. Obviously not a normal picture.',
   qr: 'A standard QR code holding a link to this page with the encrypted data inside it. Scanning it with any phone camera opens the page with the secret loaded, ready for the passphrase. Best for short secrets.',
   fakeqr: 'Scans as a harmless decoy of your choice (like a web link). The real secret is hidden inside the QR image itself.',

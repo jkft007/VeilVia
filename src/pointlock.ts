@@ -24,8 +24,7 @@ export function pointCell(x: number, y: number): number {
 
 function validatePoints(cells: readonly number[], count: number): void {
   if (count < MIN_POINTS || count > MAX_POINTS || cells.length !== count ||
-    cells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= POINT_GRID ** 2) ||
-    new Set(cells).size !== count) throw new Error(`Select ${count} different image regions in the correct order.`);
+    cells.some((cell) => !Number.isInteger(cell) || cell < 0 || cell >= POINT_GRID ** 2)) throw new Error(`Select ${count} image points in the correct order. Repeated regions are allowed.`);
 }
 
 // Ignore only the RGB bits used for the envelope, so visible picture changes cannot silently change the landmarks.

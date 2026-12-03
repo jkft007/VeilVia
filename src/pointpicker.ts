@@ -43,7 +43,7 @@ export class PointPicker {
     this.viewport.className = 'point-viewport';
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute('role', 'application');
-    this.canvas.setAttribute('aria-label', 'Ordered image points. Click different grid regions, or use arrow keys and Enter or Space to select. Zoom and scroll for detail.');
+    this.canvas.setAttribute('aria-label', 'Ordered image points. Click grid regions, including the same region more than once, or use arrow keys and Enter or Space to select. Zoom and scroll for detail.');
     this.canvas.onclick = (event) => {
       if (this.locked() || !this.source.width) return;
       const rect = this.canvas.getBoundingClientRect();
@@ -74,7 +74,7 @@ export class PointPicker {
   }
   private locked() { return this.busy || !!this.canvas.closest('[aria-busy="true"]'); }
   private add(cell: number) {
-    if (this.selected.length >= (this.target ?? MAX_POINTS) || this.selected.includes(cell)) return;
+    if (this.selected.length >= (this.target ?? MAX_POINTS)) return;
     this.selected.push(cell);
     this.draw();
     this.changed();
@@ -121,7 +121,9 @@ export class PointPicker {
       ctx.lineWidth = 3;
       ctx.strokeRect(this.cursor % POINT_GRID * w, Math.floor(this.cursor / POINT_GRID) * h, w, h);
     }
-    this.selected.forEach((cell, index) => {
+    const markers = new Map<number, number>();
+    for (const cell of this.selected) if (!markers.has(cell)) markers.set(cell, markers.size + 1);
+    markers.forEach((label, cell) => {
       const x = cell % POINT_GRID * w;
       const y = Math.floor(cell / POINT_GRID) * h;
       ctx.fillStyle = 'rgba(14,15,28,0.85)';
@@ -132,8 +134,8 @@ export class PointPicker {
       ctx.font = `bold ${Math.max(12, Math.min(w, h) * 0.65)}px system-ui`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(index + 1), x + w / 2, y + h / 2);
+      ctx.fillText(String(label), x + w / 2, y + h / 2);
     });
-    this.count.textContent = `${this.selected.length}${this.target ? ` of ${this.target}` : ''} points selected. ${this.target ? 'Repeat the sender\'s regions in the same order.' : `Choose 6 to ${MAX_POINTS} different regions in order.`}`;
+    this.count.textContent = `${this.selected.length}${this.target ? ` of ${this.target}` : ''} points selected.${this.selected.length ? ` Click order: ${this.selected.map((cell) => markers.get(cell)).join(', ')}.` : ''} ${this.target ? 'Repeat the sender\'s regions and repeated clicks in the same order.' : `Choose 6 to ${MAX_POINTS} points in order. You can click the same region more than once.`}`;
   }
 }

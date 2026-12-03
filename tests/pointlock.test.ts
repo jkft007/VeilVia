@@ -23,9 +23,25 @@ describe('ordered picture-region locks', () => {
     for (const cells of [[...points].reverse(), [1, ...points.slice(1)]]) {
       await expect(openPayload(envelope.packet, pointPasscode(envelope, cells))).rejects.toBeInstanceOf(WrongPassphraseError);
     }
-    expect(() => pointPasscode(envelope, points.slice(1))).toThrow(/6 different/);
-    expect(() => pointPasscode(envelope, [0, 0, ...points.slice(2)])).toThrow(/different/);
+    expect(() => pointPasscode(envelope, points.slice(1))).toThrow(/6 image points/);
+    for (const invalid of [-1, 1024, 1.5, NaN]) {
+      expect(() => pointPasscode(envelope, [invalid, ...points.slice(1)])).toThrow(/6 image points/);
+    }
     expect(await pictureBinding(image)).toEqual(await pictureBinding(cover()));
+  });
+
+  it.each([[213, 213, 444, 213, 444, 444], Array<number>(6).fill(213)])('counts repeated regions as ordered steps (%j)', async (...cells) => {
+    const lock = await preparePointLock(cover(), cells);
+    const packet = await sealPayload({ kind: 'text', text: 'repeated clicks' }, lock.passcode, MODE_STEGO);
+    const image = lock.wrap(packet);
+    const envelope = readPointImage(image)!;
+    expect(envelope.count).toBe(cells.length);
+    await verifyPointPicture(image, envelope);
+    expect(await openPayload(envelope.packet, pointPasscode(envelope, cells))).toMatchObject({ text: 'repeated clicks' });
+    const wrong = cells.slice().reverse();
+    if (wrong.every((cell, index) => cell === cells[index])) wrong[1] = wrong[1] === 213 ? 444 : 213;
+    await expect(openPayload(envelope.packet, pointPasscode(envelope, wrong))).rejects.toBeInstanceOf(WrongPassphraseError);
+    expect(() => pointPasscode(envelope, cells.slice(1))).toThrow(/6 image points/);
   });
 
   it('does not alter the selected picture beyond RGB low bits and rejects changed pictures or damaged envelopes', async () => {
@@ -48,11 +64,12 @@ describe('ordered picture-region locks', () => {
   });
 
   it('unlocks a file key and imports it with independent local protection', async () => {
-    const lock = await preparePointLock(cover(), points);
+    const repeated = [0, 213, 0, 0, 213, 213];
+    const lock = await preparePointLock(cover(), repeated);
     const encrypted = await encryptDetachedFile(new Blob(['file protected by ordered picture points']), 'mail.txt', lock.passcode);
     const image = lock.wrap(encrypted.keyPacket);
     const envelope = readPointImage(image)!;
-    const passcode = pointPasscode(envelope, points);
+    const passcode = pointPasscode(envelope, repeated);
     const restored = await decryptDetachedFile(encrypted.file, envelope.packet, passcode);
     expect(await restored.file.text()).toBe('file protected by ordered picture points');
     const opened = await openKeyImage(envelope.packet, passcode);

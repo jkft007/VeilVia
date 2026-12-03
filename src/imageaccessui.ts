@@ -58,7 +58,7 @@ export class ImagePointSender {
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
-        <p data-points class="hint">Select 6 to 16 different grid regions in order. Any click inside the same region counts as the same point, at any zoom. Scroll the enlarged image for detail. Remember the order or share it through a separate trusted route; never send an annotated screenshot. Markers are not included in the exported PNG.</p>
+        <p data-points class="hint">Select 6 to 16 points in order. You can click the same grid region more than once; every click counts as another step. Clicks within one region refer to the same location at any zoom. The numbered markers and click-order list show your sequence. Scroll the enlarged image for detail. Remember the order or share it through a separate trusted route; never send an annotated screenshot. Markers are not included in the exported PNG.</p>
         <div data-picker></div>
         <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Local retry and expiry rules cannot protect copied images.</label>
         <p data-notice class="hint" role="status"></p>
