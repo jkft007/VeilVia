@@ -4,7 +4,7 @@ import { blobToRgba, generateCover, rgbaToCanvas } from './imageio';
 import { DEFAULT_IMAGE_POLICY, ImageBudget, ImageLockedError, type ImagePolicy } from './imagepolicy';
 import { parsePacket } from './packet';
 import { PointPicker } from './pointpicker';
-import { preparePointLock, pointPasscode, readPointImage, verifyPointPicture, type PointEnvelope } from './pointlock';
+import { prepareTolerantPointLock, pointPasscode, readPointImage, verifyPointPicture, type PointEnvelope } from './pointlock';
 import { poofCanvas } from './poof';
 import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
@@ -58,9 +58,9 @@ export class ImagePointSender {
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
-        <p data-points class="hint">Select 6 to 16 points in order. You can click the same grid region more than once; every click counts as another step. Clicks within one region refer to the same location at any zoom. The numbered markers and click-order list show your sequence. Scroll the enlarged image for detail. Remember the order or share it through a separate trusted route; never send an annotated screenshot. Markers are not included in the exported PNG.</p>
+        <p data-points class="hint">Select 6 to 16 points in order. You can select the same place more than once; nearby repeat clicks snap to that point. Each shaded box shows the approximate placement tolerance around an original point (about 3% of the image width and height in each direction). The receiver can click slightly off-center, including across old grid boundaries. Mouse-wheel zoom follows the cursor; drag the bottom-right corner to resize the view. These controls never resize the exported PNG. Remember the complete order or share it through a separate trusted route; never send an annotated screenshot. Markers are not exported.</p>
         <div data-picker></div>
-        <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Local retry and expiry rules cannot protect copied images.</label>
+        <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Public tolerance hints reveal partial positioning and can assist guessing. Local retry and expiry rules cannot protect copied images.</label>
         <p data-notice class="hint" role="status"></p>
       </div>`;
     this.method = host.querySelector('[data-method]')!;
@@ -150,7 +150,7 @@ export class ImagePointSender {
   async prepare() {
     if (!this.cover) throw new Error('Choose or generate a picture first.');
     if (!this.accepted.checked) throw new Error('Accept the image-point guessing risk before encrypting.');
-    return preparePointLock(this.cover, this.picker.cells);
+    return prepareTolerantPointLock(this.cover, this.picker.positions);
   }
   async render(packet: Uint8Array, passcode: string): Promise<Rgba> {
     if (this.carrier.value !== 'picture') return encodeCodeArt(packet);
@@ -220,7 +220,7 @@ export class ImageReceiver {
       imageBudget().load(id, this.policy);
       this.ready = true;
       this.pickerHost.hidden = !this.point;
-      if (this.point) this.picker.setImage(this.image, this.point.count);
+      if (this.point) this.picker.setImage(this.image, this.point.count, this.point);
       this.updateNote();
       this.scheduleExpiry();
     } catch (e) {

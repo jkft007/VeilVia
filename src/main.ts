@@ -19,7 +19,7 @@ import { startPreview, type Preview } from './capture';
 import { readText } from './ocr';
 import { strength } from './strength';
 import { ImagePointSender, ImagePolicyEditor, ImageReceiver } from './imageaccessui';
-import { pointCapacity, readPointImage } from './pointlock';
+import { MAX_POINTS, pointCapacity, readPointImage } from './pointlock';
 import { ImageLockedError } from './imagepolicy';
 import { getExpectedSender, getRecipients, getSigner, handleToHash, hasStoredKeys, initKeysUi, passphraseViaPasskey, refreshKeys, storedPublicKeys } from './keysui';
 import { listContacts, unlockAll } from './keystore';
@@ -209,7 +209,7 @@ $('pass-gen').onclick = () => {
 type Mode = 'codeart' | 'qr' | 'fakeqr' | 'photo' | 'microdot' | 'points';
 const currentMode = () => $<HTMLSelectElement>('mode').value as Mode;
 const MODE_HELP: Record<Mode, string> = {
-  points: 'Choose or generate a picture, then select 6 to 16 points in a secret order. You can click the same grid region more than once; each click is another step. Your recipient repeats that sequence to unlock the original PNG. Zoom changes the view, not the selected regions. Picture patterns are guessable; local retry and expiry rules cannot stop offline attacks.',
+  points: 'Choose or generate a picture, then select 6 to 16 points in a secret order. Repeat clicks are allowed. New images forgive small placement differences around each original point. Use the mouse wheel to zoom at the cursor, or drag the view corner to resize it. Exported PNG pixels stay unchanged. Picture patterns are guessable; local retry and expiry rules cannot stop offline attacks.',
   codeart: 'A colourful mosaic. Survives JPEG compression, resizing and screenshots, so it works in nearly every app. Obviously not a normal picture.',
   qr: 'A standard QR code holding a link to this page with the encrypted data inside it. Scanning it with any phone camera opens the page with the secret loaded, ready for the passphrase. Best for short secrets.',
   fakeqr: 'Scans as a harmless decoy of your choice (like a web link). The real secret is hidden inside the QR image itself.',
@@ -230,7 +230,7 @@ const siteBase = () => location.origin + location.pathname;
 /** Largest frame (bytes) a single image of the chosen style can carry. */
 function frameCapacity(cover?: Rgba): number {
   const m = currentMode();
-  if (m === 'points') return pointCapacity(cover ?? { width: 1024, height: 768 });
+  if (m === 'points') return pointCapacity(cover ?? { width: 1024, height: 768 }, MAX_POINTS);
   if (m === 'codeart') return 3000; // keeps images a sensible size; larger secrets are split
   if (m === 'microdot') return MAX_MICRODOT_PACKET;
   if (m === 'qr') return Math.floor((byteCapacity(30, 'M') - linkOverhead(siteBase())) / 4) * 3; // the link wraps base64, which expands by 4/3
