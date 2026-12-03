@@ -1,8 +1,14 @@
 import type { Rgba } from './codeart';
 import { decodeHeic, looksLikeHeic } from './heic';
 import { encodeImageSheet } from './imagesheet';
+import { readPngPolicy, writePngPolicy } from './imagepolicy-png';
+import { DEFAULT_IMAGE_POLICY, type ImagePolicy } from './imagepolicy';
+
+const canvasPolicies = new WeakMap<HTMLCanvasElement, ImagePolicy>();
 
 export function rgbaToCanvas(img: Rgba, canvas = document.createElement('canvas')): HTMLCanvasElement {
+  if (img.policy && (img.policy.attempts !== DEFAULT_IMAGE_POLICY.attempts || img.policy.loads !== DEFAULT_IMAGE_POLICY.loads || img.policy.expires)) canvasPolicies.set(canvas, img.policy);
+  else canvasPolicies.delete(canvas);
   canvas.width = img.width;
   canvas.height = img.height;
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
@@ -34,11 +40,11 @@ export async function blobToRgba(blob: Blob, maxSide = Infinity): Promise<Rgba> 
   ctx.drawImage(src, 0, 0, w, h);
   if ('close' in src) (src as ImageBitmap).close();
   const d = ctx.getImageData(0, 0, w, h);
-  return { width: w, height: h, data: d.data };
+  return { width: w, height: h, data: d.data, policy: await readPngPolicy(blob) };
 }
 
 export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode PNG'))), 'image/png'));
+  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(canvasPolicies.has(canvas) ? writePngPolicy(b, canvasPolicies.get(canvas)!) : b) : rej(new Error('Could not encode PNG'))), 'image/png'));
 }
 
 /** Lossy fallback for image secrets, never for encoded carrier images or ordinary files. */
@@ -72,7 +78,7 @@ export async function copyImage(canvas: HTMLCanvasElement): Promise<void> {
  * Puts a ready-to-paste message on the clipboard: rich text (all images + the link), plain text,
  * and a lossless PNG (a sheet for multiple parts) for apps that only take images.
  */
-export async function copyMessage(canvases: HTMLCanvasElement | HTMLCanvasElement[], link: string, openLink: string | null = null, credential: 'passphrase' | 'passcode' = 'passphrase'): Promise<void> {
+export async function copyMessage(canvases: HTMLCanvasElement | HTMLCanvasElement[], link: string, openLink: string | null = null, credential: 'passphrase' | 'passcode' | 'points' = 'passphrase'): Promise<void> {
   if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
     throw new Error('Copying needs https or localhost. Use Download instead.');
   }
@@ -96,9 +102,10 @@ export async function copyMessage(canvases: HTMLCanvasElement | HTMLCanvasElemen
   const what = many ? `the ${list.length} images below, in order` : 'the image below';
   // For email clients that do not show images or run scripts: a link that opens the site with the secret already loaded.
   const direct = openLink ? ` Or open this link, which loads the secret for you: ${openLink}` : '';
-  const text = `I sent you a secret. Open ${link} , add ${many ? 'all the images' : 'the image'} there (paste or drop ${many ? 'them' : 'it'}) and enter the ${credential} I gave you separately.${direct}`;
+  const action = credential === 'points' ? 'select the same image grid regions in the same order, then press Reveal. Zoom and scroll if needed. Use the original PNG; the point order is shared separately' : `enter the ${credential} I gave you separately`;
+  const text = `I sent you a secret. Open ${link} , add ${many ? 'all the images' : 'the image'} there (paste or drop ${many ? 'them' : 'it'}) and ${action}.${direct}`;
   const html = urls.then((urls) => new Blob([
-    `<p>I sent you a secret. Open <a href="${link}">${link}</a>, add ${what} there (paste or save and drop ${many ? 'them' : 'it'}) and enter the ${credential} I gave you separately.</p>` +
+    `<p>I sent you a secret. Open <a href="${link}">${link}</a>, add ${what} there (paste or save and drop ${many ? 'them' : 'it'}) and ${action}.</p>` +
     (openLink ? `<p>Or <a href="${openLink}">open the secret directly</a>: the site loads it for you and you only type the ${credential}.</p>` : '') +
     urls.map((u, i) => `<p><img src="${u}" alt="Secret image ${i + 1} of ${list.length}" width="${Math.min(list[i].width, 480)}"></p>`).join(''),
   ], { type: 'text/html' }));

@@ -1,6 +1,7 @@
 import { openPayload, safeFileName, sealPayload } from './crypto';
-import { MODE_CODEART } from './packet';
-import type { Identity, PublicKey } from './pubkey';
+import { MODE_CODEART, parsePacket, SLOT_PASS } from './packet';
+import { encodePublicKey, type Identity, type PublicKey } from './pubkey';
+import type { ImagePolicy } from './imagepolicy';
 
 // v1: magic(8), file id(16), nonce prefix(8), plaintext size(8 BE), filename byte length(2 BE).
 // The encrypted filename is chunk 0, followed by 4 MiB data chunks. Each has a 16-byte GCM tag.
@@ -21,6 +22,7 @@ export interface FileKeyRecord {
   version: 1;
   id: string;
   key: string;
+  publicKey?: string;
 }
 
 export function parseFileKeyRecord(text: string): FileKeyRecord {
@@ -30,10 +32,16 @@ export function parseFileKeyRecord(text: string): FileKeyRecord {
   } catch {
     throw new Error('This image is not a file key.');
   }
+  if (record?.format === 'veilvia-key-image' && record.kind === 'public') {
+    throw new Error('This image contains only a public key. Use a file access image containing the secret file key, or the matching saved private key.');
+  }
   if (!record || record.format !== 'veilvia-file-key' || record.version !== 1 ||
     typeof record.id !== 'string' || !/^[0-9a-f]{32}$/.test(record.id) ||
     typeof record.key !== 'string' || !/^[0-9a-f]{64}$/.test(record.key)) throw new Error('This image is not a supported file key.');
-  return { format: record.format, version: record.version, id: record.id, key: record.key };
+  if (record.publicKey !== undefined && (typeof record.publicKey !== 'string' || record.publicKey.length > 256 || !/^stpub1:[A-Za-z0-9_-]+$/.test(record.publicKey))) {
+    throw new Error('This image is not a supported file key.');
+  }
+  return { format: record.format, version: record.version, id: record.id, key: record.key, ...(record.publicKey ? { publicKey: record.publicKey } : {}) };
 }
 
 function chunkCount(size: number): number {
@@ -59,9 +67,12 @@ export async function encryptDetachedFile(
   passcode: string,
   progress: (done: number, total: number) => void = () => {},
   recipient?: PublicKey,
-): Promise<{ file: Blob; keyPacket: Uint8Array }> {
+  accessImagePasscode?: string,
+  policy?: ImagePolicy,
+): Promise<{ file: Blob; keyPacket: Uint8Array; accessPacket?: Uint8Array }> {
   if (!recipient && !passcode.trim()) throw new Error('Enter a passcode to protect the key image.');
   if (recipient && passcode) throw new Error('A saved public key uses its matching private key, not a shared image passcode.');
+  if (accessImagePasscode !== undefined && (!recipient || !accessImagePasscode.trim())) throw new Error('A saved-key file access image needs a non-empty image passcode.');
   const count = chunkCount(file.size);
   let header = new Uint8Array(HEADER_SIZE);
   header.set(MAGIC);
@@ -73,10 +84,11 @@ export async function encryptDetachedFile(
   const raw = crypto.getRandomValues(new Uint8Array(32));
   try {
     const key = await importKey(raw, 'encrypt');
-    const keyPacket = await sealPayload({
-      kind: 'text',
-      text: JSON.stringify({ format: 'veilvia-file-key', version: 1, id: hex(header.subarray(8, 24)), key: hex(raw) }),
-    }, passcode, MODE_CODEART, undefined, 0, 0, '', 0, recipient ? [recipient] : []);
+    const record: FileKeyRecord = { format: 'veilvia-file-key', version: 1, id: hex(header.subarray(8, 24)), key: hex(raw) };
+    const keyPacket = await sealPayload({ kind: 'text', text: JSON.stringify(record) }, passcode, MODE_CODEART, undefined, 0, 0, '', 0, recipient ? [recipient] : [], false, undefined, 'public', policy);
+    const accessPacket = accessImagePasscode === undefined ? undefined : await sealPayload({
+      kind: 'text', text: JSON.stringify({ ...record, publicKey: await encodePublicKey(recipient!) }),
+    }, accessImagePasscode, MODE_CODEART, undefined, 0, 0, '', 0, [], false, undefined, 'public', policy);
     if (recipient) {
       // v2 embeds the recipient-wrapped content key; the complete envelope is authenticated by every file chunk.
       const extended = new Uint8Array(HEADER_SIZE + 4 + keyPacket.length);
@@ -102,7 +114,7 @@ export async function encryptDetachedFile(
       }
       progress(Math.min(start + CHUNK_SIZE, file.size), file.size);
     }
-    return { file: new Blob(parts, { type: 'application/octet-stream' }), keyPacket };
+    return { file: new Blob(parts, { type: 'application/octet-stream' }), keyPacket, ...(accessPacket ? { accessPacket } : {}) };
   } finally {
     raw.fill(0);
   }
@@ -118,6 +130,7 @@ export async function decryptDetachedFile(
   if (file.size < HEADER_SIZE + TAG_SIZE || (keyPacket && keyPacket.length > MAX_KEY_PACKET)) throw damaged();
   let header = new Uint8Array(await file.slice(0, HEADER_SIZE).arrayBuffer());
   const savedKey = header[7] === 0x32;
+  const usingAccessImage = savedKey && keyPacket !== null && !identities.length;
   if (!MAGIC.every((b, i) => i === 7 ? header[i] === b || savedKey : header[i] === b)) throw new Error('Choose a VeilVia encrypted .vvfile file.');
   if (savedKey) {
     const lengthBytes = await file.slice(HEADER_SIZE, HEADER_SIZE + 4).arrayBuffer();
@@ -125,8 +138,16 @@ export async function decryptDetachedFile(
     const length = new DataView(lengthBytes).getUint32(0);
     if (!length || length > MAX_KEY_PACKET || file.size < HEADER_SIZE + 4 + length + TAG_SIZE) throw damaged();
     header = new Uint8Array(await file.slice(0, HEADER_SIZE + 4 + length).arrayBuffer());
-    keyPacket = header.subarray(HEADER_SIZE + 4);
-    if (!identities.length) throw new Error('Select the matching private key from Your keys. A public key alone cannot decrypt this file.');
+    if (usingAccessImage) {
+      if (!passcode.trim()) throw new Error('Enter the file access image passcode.');
+      const packet = parsePacket(keyPacket!);
+      if (packet.slots?.length && !packet.slots.some((slot) => slot.type === SLOT_PASS)) {
+        throw new Error('Select the matching private key from Your keys. A public key alone cannot decrypt this file.');
+      }
+    } else {
+      keyPacket = header.subarray(HEADER_SIZE + 4);
+      if (!identities.length) throw new Error('Select the matching private key from Your keys, or provide a file access image. A public key alone cannot decrypt this file.');
+    }
   } else {
     if (!passcode.trim()) throw new Error('Enter the key image passcode.');
     if (!keyPacket) throw new Error('Choose the original key image or its saved one-file key.');
@@ -136,7 +157,7 @@ export async function decryptDetachedFile(
   const count = chunkCount(size);
   const nameSize = view.getUint16(40);
   if (!nameSize || nameSize > MAX_NAME_SIZE || file.size !== header.length + nameSize + TAG_SIZE + size + count * TAG_SIZE) throw damaged();
-  const opened = await openPayload(keyPacket!, savedKey ? '' : passcode, Date.now(), identities);
+  const opened = await openPayload(keyPacket!, savedKey && !usingAccessImage ? '' : passcode, Date.now(), identities);
   if (opened.kind !== 'text') throw new Error('This image is not a file key.');
   const record = parseFileKeyRecord(opened.text);
   if (record.id !== hex(header.subarray(8, 24))) throw new Error('This key image belongs to a different encrypted file.');

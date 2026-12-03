@@ -10,6 +10,7 @@ export interface Rgba {
   width: number;
   height: number;
   data: Uint8ClampedArray;
+  policy?: import('./imagepolicy').ImagePolicy;
 }
 
 const PALETTE = [

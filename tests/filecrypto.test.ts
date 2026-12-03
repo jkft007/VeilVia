@@ -36,6 +36,7 @@ describe('separate encrypted files and passcode-protected key images', () => {
       const original = data(4 * 1024 * 1024 + 17);
       const a = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
       const b = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
+      expect(a.accessPacket).toBeUndefined();
       expect(new TextDecoder().decode(await a.file.slice(0, 8).arrayBuffer())).toBe('VVFILE02');
       expect(Buffer.compare(await bytes(a.file.slice(0, 100)), await bytes(b.file.slice(0, 100)))).not.toBe(0);
       await expect(decryptDetachedFile(a.file, null, '')).rejects.toThrow(/private key/);
@@ -49,6 +50,30 @@ describe('separate encrypted files and passcode-protected key images', () => {
       await expect(decryptDetachedFile(await replace(a.file, 42), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
       await expect(decryptDetachedFile(await replace(a.file, 50), null, '', undefined, [identity])).rejects.toThrow();
       await expect(decryptDetachedFile(new Blob([a.file, new Uint8Array([0])]), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
+    });
+
+    it('explicitly shares access to one file by image without sharing the reusable private key', async () => {
+      const pair = await generateKeyPair(type);
+      const identity = await importIdentity(pair.type, pair.raw, pair.pkcs8);
+      const original = data(4 * 1024 * 1024 + 17);
+      const encrypted = await encryptDetachedFile(new Blob([original]), 'shared.bin', '', undefined, pair, passcode);
+      const other = await encryptDetachedFile(new Blob(['another file']), 'other.txt', '', undefined, pair, passcode);
+      const packet = decodeCodeArt(encodeCodeArt(encrypted.accessPacket!));
+      for (const [image, code, identities] of [[packet, passcode, []], [null, '', [identity]]] as const) {
+        const restored = await decryptDetachedFile(encrypted.file, image, code, undefined, [...identities]);
+        expect(restored.name).toBe('shared.bin');
+        expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
+      }
+      await expect(decryptDetachedFile(encrypted.file, packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
+      await expect(decryptDetachedFile(encrypted.file, packet, '')).rejects.toThrow(/passcode/);
+      await expect(decryptDetachedFile(other.file, packet, passcode)).rejects.toThrow(/different encrypted file/);
+      await expect(decryptDetachedFile(encrypted.file, other.accessPacket!, passcode)).rejects.toThrow(/different encrypted file/);
+      for (const offset of [24, 50, encrypted.file.size - 1]) {
+        await expect(decryptDetachedFile(await replace(encrypted.file, offset), packet, passcode)).rejects.toThrow(/damaged/);
+      }
+      await expect(decryptDetachedFile(encrypted.file.slice(0, -1), packet, passcode)).rejects.toThrow(/damaged/);
+      await expect(encryptDetachedFile(new Blob([]), 'empty.txt', '', undefined, pair, '  ')).rejects.toThrow(/passcode/);
+      await expect(encryptDetachedFile(new Blob([]), 'empty.txt', passcode, undefined, pair)).rejects.toThrow(/matching private key/);
     });
   });
 

@@ -1,5 +1,6 @@
 import { argon2Bytes, defaultKdf, type KdfSpec } from './kdf';
-import { SLOT_P256, SLOT_PASS, SLOT_X25519, TAG_LEN, buildHeader, buildHeaderPk, finishPacket, parsePacket, type Packet, type PkSlot } from './packet';
+import { SLOT_P256, SLOT_PASS, SLOT_X25519, TAG_LEN, buildHeader, buildHeaderPk, finishPacket, parsePacket, policyHeader, type Packet, type PkSlot } from './packet';
+import type { ImagePolicy } from './imagepolicy';
 import { unwrapWith, wrapForRecipient, type Identity, type PublicKey } from './pubkey';
 import { PRIVATE_SIGNATURE_LEN, signPacket, signPrivatePayload, verifyPacketSignature, verifyPrivatePayload, type SignatureVisibility } from './signing';
 
@@ -107,7 +108,9 @@ export async function sealPayload(
   readLocked = false,
   signer?: Identity,
   signatureVisibility: SignatureVisibility = 'public',
+  policy?: ImagePolicy,
 ): Promise<Uint8Array> {
+  if (policy) expiresAt = policy.expires;
   if (signatureVisibility !== 'public' && signatureVisibility !== 'private') throw new Error('Choose public or private sender signing.');
   let data = encodePayload(payload);
   const hasAnim = anim > 0 && anim < 256;
@@ -142,7 +145,7 @@ export async function sealPayload(
   }
   if (recipients.length) {
     if (passcode) throw new Error('A recipient passcode cannot be combined with public keys');
-    const packet = await sealRecipients(data, compressed, payload.kind === 'file', hasAnim, hasExpiry, hasRead, mode, passphrase, kdf, recipients, signatureVisibility === 'private' ? signer : undefined);
+    const packet = await sealRecipients(data, compressed, payload.kind === 'file', hasAnim, hasExpiry, hasRead, mode, passphrase, kdf, recipients, signatureVisibility === 'private' ? signer : undefined, policy);
     return signer && signatureVisibility === 'public' ? signPacket(packet, signer) : packet;
   }
   const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -166,7 +169,7 @@ export async function sealPayload(
     key = await deriveKey(passphrase, salt, kdf);
   }
   const privateSignature = !!signer && signatureVisibility === 'private';
-  const header = buildHeader(mode, compressed, salt, iv, data.length + TAG_LEN + (privateSignature ? PRIVATE_SIGNATURE_LEN : 0), payload.kind === 'file', kdf, hasAnim, hasExpiry, slot, hasRead, privateSignature);
+  const header = policyHeader(buildHeader(mode, compressed, salt, iv, data.length + TAG_LEN + (privateSignature ? PRIVATE_SIGNATURE_LEN : 0), payload.kind === 'file', kdf, hasAnim, hasExpiry, slot, hasRead, privateSignature), policy);
   if (privateSignature) data = await signPrivatePayload(data, header, signer!);
   const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: bs(iv), additionalData: bs(header) }, key, bs(data)));
   const packet = finishPacket(header, ct);
@@ -191,6 +194,7 @@ async function sealRecipients(
   kdf: KdfSpec,
   recipients: PublicKey[],
   privateSigner?: Identity,
+  policy?: ImagePolicy,
 ): Promise<Uint8Array> {
   const contentKey = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -221,7 +225,7 @@ async function sealRecipients(
     const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
     [slots[i], slots[j]] = [slots[j], slots[i]];
   }
-  const header = buildHeaderPk(mode, compressed, iv, data.length + TAG_LEN + (privateSigner ? PRIVATE_SIGNATURE_LEN : 0), slots, isFile, hasAnim, hasExpiry, hasRead, !!privateSigner);
+  const header = policyHeader(buildHeaderPk(mode, compressed, iv, data.length + TAG_LEN + (privateSigner ? PRIVATE_SIGNATURE_LEN : 0), slots, isFile, hasAnim, hasExpiry, hasRead, !!privateSigner), policy);
   if (privateSigner) data = await signPrivatePayload(data, header, privateSigner);
   const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv: bs(iv), additionalData: bs(header) }, await aesKey(contentKey, ['encrypt']), bs(data)));
   return finishPacket(header, ct);
@@ -266,6 +270,7 @@ async function openSlots(p: Packet, passphrase: string, identities: Identity[]):
 /** Verifies and decrypts a framed packet. Throws WrongPassphraseError on auth failure. */
 export async function openPayload(buf: Uint8Array, passphrase: string, now = Date.now(), identities: Identity[] = [], expectedSender?: PublicKey): Promise<Opened> {
   const p = parsePacket(buf);
+  if (p.policy?.expires && now >= p.policy.expires * 1000) throw new ExpiredError(p.policy.expires);
   await verifyPacketSignature(p.signature, p.privateSignature ? undefined : expectedSender);
   if (p.slots) return finishOpen(await openSlots(p, passphrase, identities), p, now, expectedSender);
   const decryptWith = async (k: CryptoKey) =>

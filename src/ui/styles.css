@@ -31,6 +31,22 @@
 
 * { box-sizing: border-box; }
 
+body.point-send .typed-send-credential,
+body.point-send #to-keys,
+body.point-send #multi,
+body.point-send #passcode,
+body.point-send label[for="passcode"],
+body.point-send #code-note,
+body.point-send #weak-code-row { display: none !important; }
+body.point-send .split { display: none !important; }
+.point-picker { min-width: 0; margin: 12px 0; }
+.point-picker .row label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.point-picker input[type="range"] { width: 140px; min-height: 36px; }
+.point-viewport { width: 100%; max-height: 440px; overflow: auto; border: 1px solid var(--border); background: var(--canvas); }
+.point-viewport canvas { display: block; max-width: none; cursor: crosshair; }
+.point-viewport canvas:focus-visible { outline: 3px solid var(--signal-violet); outline-offset: -3px; }
+.destroyed-image { display: block; max-width: 100%; max-height: 440px; object-fit: contain; }
+
 body.simple-send .advanced-only,
 body:not(.simple-send) .simple-only { display: none !important; }
 

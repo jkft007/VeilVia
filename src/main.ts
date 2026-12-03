@@ -18,7 +18,9 @@ import { startScanner, type Scanner } from './camera';
 import { startPreview, type Preview } from './capture';
 import { readText } from './ocr';
 import { strength } from './strength';
-import { checkLock, defaultStore, fingerprint, recordFailure, recordSuccess } from './throttle';
+import { ImagePointSender, ImagePolicyEditor, ImageReceiver } from './imageaccessui';
+import { pointCapacity, readPointImage } from './pointlock';
+import { ImageLockedError } from './imagepolicy';
 import { getExpectedSender, getRecipients, getSigner, handleToHash, hasStoredKeys, initKeysUi, passphraseViaPasskey, refreshKeys, storedPublicKeys } from './keysui';
 import { listContacts, unlockAll } from './keystore';
 import { senderStatus } from './signing';
@@ -204,9 +206,10 @@ $('pass-gen').onclick = () => {
 };
 
 // ---- hide -------------------------------------------------------------------
-type Mode = 'codeart' | 'qr' | 'fakeqr' | 'photo' | 'microdot';
+type Mode = 'codeart' | 'qr' | 'fakeqr' | 'photo' | 'microdot' | 'points';
 const currentMode = () => $<HTMLSelectElement>('mode').value as Mode;
 const MODE_HELP: Record<Mode, string> = {
+  points: 'Choose or generate a picture, then select 6 to 16 different grid regions in a secret order. Your recipient repeats that order to unlock the original PNG. Zoom changes the view, not the selected regions. Picture patterns are guessable; local retry and expiry rules cannot stop offline attacks.',
   codeart: 'A colourful mosaic. Survives JPEG compression, resizing and screenshots, so it works in nearly every app. Obviously not a normal picture.',
   qr: 'A standard QR code holding a link to this page with the encrypted data inside it. Scanning it with any phone camera opens the page with the secret loaded, ready for the passphrase. Best for short secrets.',
   fakeqr: 'Scans as a harmless decoy of your choice (like a web link). The real secret is hidden inside the QR image itself.',
@@ -227,6 +230,7 @@ const siteBase = () => location.origin + location.pathname;
 /** Largest frame (bytes) a single image of the chosen style can carry. */
 function frameCapacity(cover?: Rgba): number {
   const m = currentMode();
+  if (m === 'points') return pointCapacity(cover ?? { width: 1024, height: 768 });
   if (m === 'codeart') return 3000; // keeps images a sensible size; larger secrets are split
   if (m === 'microdot') return MAX_MICRODOT_PACKET;
   if (m === 'qr') return Math.floor((byteCapacity(30, 'M') - linkOverhead(siteBase())) / 4) * 3; // the link wraps base64, which expands by 4/3
@@ -375,6 +379,9 @@ $('passcode').addEventListener('input', syncKindUi);
 
 function syncModeUi() {
   const m = currentMode();
+  document.body.classList.toggle('point-send', m === 'points');
+  $('secret-point-lock').hidden = m !== 'points';
+  $('btn-create').textContent = m === 'points' ? 'Create point passcode & encrypt' : simpleSend() ? 'Create image & copy' : 'Create image';
   $('multi').hidden = m !== 'photo';
   $('decoy-row').hidden = m !== 'fakeqr';
   $('photo-opts').hidden = m !== 'photo';
@@ -436,7 +443,9 @@ $('btn-paste-cover').onclick = async () => {
 let outs: HTMLCanvasElement[] = [];
 /** A link that opens this site with the one image's encrypted data loaded; set for code art and QR only, and only when short enough for email. */
 let openLink: string | null = null;
-let outputCredential: 'passphrase' | 'passcode' = 'passphrase';
+let outputCredential: 'passphrase' | 'passcode' | 'points' = 'passphrase';
+const pointSender = new ImagePointSender($('secret-point-lock'), () => { $('out-wrap').hidden = true; }, true);
+const secretImagePolicy = new ImagePolicyEditor($('secret-image-policy'), false);
 const MAX_OPEN_LINK = 1900;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const partName = (i: number, n: number) => (n > 1 ? `secret-part-${i + 1}-of-${n}.png` : 'secret.png');
@@ -500,7 +509,9 @@ function showOutputs(imgs: Rgba[], packetLen: number) {
 
 $('btn-create').onclick = async () => {
   const simple = simpleSend();
-  const pass = simple ? randomPassphrase() : $<HTMLInputElement>('pass').value;
+  const points = currentMode() === 'points';
+  let pass = simple ? randomPassphrase() : $<HTMLInputElement>('pass').value;
+  let pointLock: Awaited<ReturnType<ImagePointSender['prepare']>> | undefined;
   const status = $('hide-status');
   let loadPayload: () => Promise<Payload>;
   let imageSource: Blob | null = null;
@@ -525,15 +536,19 @@ $('btn-create').onclick = async () => {
     if (!text) return setStatus(status, 'Enter some text to hide.', true);
     loadPayload = async () => ({ kind: 'text', text });
   }
-  const recips = simple ? [] : await getRecipients();
+  if (points) {
+    try { pointLock = await pointSender.prepare(); pass = pointLock.passcode; }
+    catch (e) { return setStatus(status, (e as Error).message, true); }
+  }
+  const recips = simple || points ? [] : await getRecipients();
   if (!pass && !recips.length) return setStatus(status, 'Enter a passphrase (or press Generate), or add a public key to send to.', true);
-  if (!simple && passStrength().level === 'weak' && !$<HTMLInputElement>('chk-weak').checked) {
+  if (!simple && !points && passStrength().level === 'weak' && !$<HTMLInputElement>('chk-weak').checked) {
     return setStatus(status, 'That passphrase is too easy to guess. Press Generate for a strong one, make it longer, or tick "Use it anyway".', true);
   }
 
-  const passcode = $<HTMLInputElement>(simple ? 'simple-passcode' : 'passcode').value;
-  if (simple && !passcode) return setStatus(status, 'Enter a passcode to share separately with your recipient.', true);
-  if (simple && strength(passcode).level === 'weak' && !$<HTMLInputElement>('chk-simple-weak-code').checked) {
+  const passcode = points ? '' : $<HTMLInputElement>(simple ? 'simple-passcode' : 'passcode').value;
+  if (simple && !points && !passcode) return setStatus(status, 'Enter a passcode to share separately with your recipient.', true);
+  if (simple && !points && strength(passcode).level === 'weak' && !$<HTMLInputElement>('chk-simple-weak-code').checked) {
     return setStatus(status, 'That passcode is too easy to guess. Use at least five unrelated words, or tick "Use this short or weak passcode anyway" to accept the risk.', true);
   }
   if (!simple && passcode && strength(passcode).level === 'weak' && !$<HTMLInputElement>('chk-weak-code').checked) {
@@ -578,6 +593,7 @@ $('btn-create').onclick = async () => {
 
   const btn = $<HTMLButtonElement>('btn-create');
   btn.disabled = true;
+  pointSender.setBusy(true);
   $<HTMLButtonElement>('experience-toggle').disabled = true;
   setStatus(status, 'Encrypting… (deriving a memory-hard key takes about a second)');
   await sleep(30); // let the status paint before the heavy work
@@ -598,13 +614,14 @@ $('btn-create').onclick = async () => {
     const signatureVisibility = $<HTMLSelectElement>('sign-visibility').value === 'public' ? 'public' : 'private';
     const mode = currentMode();
     const kind = simple ? 'dct' : photoKind();
-    const packetMode = { codeart: MODE_CODEART, qr: MODE_QR, fakeqr: MODE_FAKEQR, microdot: MODE_MICRODOT, photo: kind === 'dct' ? MODE_DCT : MODE_STEGO }[mode];
+    const packetMode = { points: MODE_STEGO, codeart: MODE_CODEART, qr: MODE_QR, fakeqr: MODE_FAKEQR, microdot: MODE_MICRODOT, photo: kind === 'dct' ? MODE_DCT : MODE_STEGO }[mode];
     const chosen = !simple && STYLES.find((s) => s === $<HTMLSelectElement>('anim-pick').value);
     const readTime = simple ? 60 : Number($<HTMLSelectElement>('read-time').value); // the 60 s default is not stored
     const readLocked = simple || $<HTMLInputElement>('chk-lock-read-time').checked;
     const readSecs = readTime === 60 && !readLocked ? 0 : readTime;
     const ttl = simple ? 0 : Number($<HTMLSelectElement>('expiry').value); // seconds, 0 = never
     const expiresAt = ttl > 0 ? Math.floor(Date.now() / 1000) + ttl : 0;
+    const imagePolicy = simple ? { attempts: 3, loads: 5, expires: 0 } : secretImagePolicy.read(expiresAt);
     const anim = !simple && $<HTMLInputElement>('chk-nonsense').checked ? NO_ANIM : chosen ? styleToId(chosen) : 0;
     // A photo for public keys holds one message per way in (each recipient, and the passphrase if there is one), each placed
     // by a key the recipient can work out for themselves.
@@ -613,20 +630,34 @@ $('btn-create').onclick = async () => {
     const encryptPayload = async () => {
       if (recips.length && mode === 'photo') {
         photoLead = [];
-        for (const r of recips) photoLead.push({ pass: photoPassFor(r), packet: await sealPayload(payload, '', packetMode, undefined, anim, expiresAt, '', readSecs, [r], readLocked, signer, signatureVisibility) });
-        if (pass) photoLead.push({ pass, packet: await sealPayload(payload, pass, packetMode, undefined, anim, expiresAt, '', readSecs, [], readLocked, signer, signatureVisibility) });
+        for (const r of recips) photoLead.push({ pass: photoPassFor(r), packet: await sealPayload(payload, '', packetMode, undefined, anim, expiresAt, '', readSecs, [r], readLocked, signer, signatureVisibility, imagePolicy) });
+        if (pass) photoLead.push({ pass, packet: await sealPayload(payload, pass, packetMode, undefined, anim, expiresAt, '', readSecs, [], readLocked, signer, signatureVisibility, imagePolicy) });
         if (photoLead.length > MAX_MESSAGES) throw new Error(`A photo can hold ${MAX_MESSAGES} ways in. Choose fewer recipients, or leave out the passphrase.`);
         pkPhotoCount = photoLead.length;
       }
       // Photo images find a passcode through a locator record, so their packets carry no key slot.
       return photoLead
         ? photoLead[0].packet
-        : sealPayload(payload, pass, packetMode, undefined, anim, expiresAt, mode === 'photo' ? '' : passcode, readSecs, recips, readLocked, signer, signatureVisibility);
+        : sealPayload(payload, pass, packetMode, undefined, anim, expiresAt, mode === 'photo' ? '' : passcode, readSecs, recips, readLocked, signer, signatureVisibility, imagePolicy);
     };
     let packet = await encryptPayload();
+    if (pointLock) {
+      showOutputs([{ ...pointLock.wrap(packet), policy: imagePolicy }], packet.length);
+      outputCredential = 'points';
+      $<HTMLAnchorElement>('out-reveal-link').href = siteBase() + '#reveal';
+      $('out-reveal-link').textContent = siteBase() + '#reveal';
+      $('out-wrap').hidden = false;
+      warn.textContent = `Send the original PNG and reveal link, and share the point order separately. No markers or point coordinates are exported. ${imagePolicy.attempts} unsuccessful attempts; ${imagePolicy.loads} loads per browser-tab session. These local limits cannot erase copies or prevent offline guessing. ${signer ? 'Signed; compare the signing fingerprint through a trusted channel.' : 'Unsigned: encryption does not prove sender identity.'}`;
+      warn.hidden = false;
+      setStatus(status, 'Point passcode derived and secret encrypted. Download the PNG or copy the message with its link.');
+      if (!simple && $<HTMLInputElement>('chk-save-created').checked) {
+        setStatus(status, `${status.textContent} ${await saveImages([{ ...pointLock.wrap(packet), policy: imagePolicy }], 'sent')}`);
+      }
+      return;
+    }
     const extras: PhotoMessage[] = [];
     for (const x of extraRows) {
-      extras.push({ pass: x.pass, passcode: x.passcode, packet: await sealPayload({ kind: 'text', text: x.text }, x.pass, packetMode, undefined, anim, expiresAt, '', readSecs, [], readLocked, signer, signatureVisibility) });
+      extras.push({ pass: x.pass, passcode: x.passcode, packet: await sealPayload({ kind: 'text', text: x.text }, x.pass, packetMode, undefined, anim, expiresAt, '', readSecs, [], readLocked, signer, signatureVisibility, imagePolicy) });
     }
 
     let cover: Rgba | null = null;
@@ -687,6 +718,7 @@ $('btn-create').onclick = async () => {
     warn.textContent = notes.join(' ');
     warn.hidden = notes.length === 0;
 
+    for (const img of imgs) img.policy = imagePolicy;
     showOutputs(imgs, packet.length);
     outputCredential = simple ? 'passcode' : 'passphrase';
     $<HTMLAnchorElement>('out-reveal-link').href = siteBase() + '#reveal';
@@ -716,6 +748,7 @@ $('btn-create').onclick = async () => {
   } finally {
     pkPhotoCount = 0;
     btn.disabled = false;
+    pointSender.setBusy(false);
     $<HTMLButtonElement>('experience-toggle').disabled = false;
   }
 };
@@ -760,6 +793,16 @@ let nextId = 1;
 let handle: RevealHandle | null = null;
 let replayReveal: (() => Promise<void>) | null = null;
 let clearTimer: number | undefined;
+let accessImages = '';
+const revealAccess = new ImageReceiver($('reveal-image-access'), () => {
+  for (const image of images) image.rgba.data.fill(0);
+  images = [];
+  frameCache.clear();
+  $<HTMLInputElement>('pass2').value = '';
+  clearResult();
+  renderTray();
+  showTab('reveal');
+}, (text, error) => setStatus($('reveal-status'), text, error));
 // frames the camera has read so far (so it knows when a split set is complete)
 let scannedFrames: Uint8Array[] = [];
 const scannedKeys = new Set<string>();
@@ -823,6 +866,15 @@ async function updateRevealLabel() {
 }
 
 function renderTray() {
+  const key = images.map((image) => image.id).join(',');
+  if (key !== accessImages) {
+    accessImages = key;
+    clearResult();
+    void revealAccess.load(images.map((image) => image.rgba)).then(() => {
+      $('reveal-typed-credentials').hidden = revealAccess.points;
+      if (revealAccess.points) $<HTMLInputElement>('pass2').value = '';
+    });
+  }
   void updateRevealLabel();
   const tray = $('tray');
   tray.replaceChildren();
@@ -1106,31 +1158,11 @@ $('btn-copy-plain').onclick = async () => {
 
 class NoSecretError extends Error {}
 class NoKeyError extends Error {}
-const attemptStore = defaultStore();
-let lockTimer: number | undefined;
-
-const waitText = (ms: number) => (ms >= 60_000 ? `${Math.ceil(ms / 60_000)} min` : `${Math.ceil(ms / 1000)} s`);
-
-/** Shows a live countdown; the note explains what this protection is and is not. */
-function showLockout(ms: number) {
-  clearInterval(lockTimer);
-  const status = $('reveal-status');
-  const until = Date.now() + ms;
-  const tick = () => {
-    const left = until - Date.now();
-    if (left <= 0) {
-      clearInterval(lockTimer);
-      setStatus(status, 'You can try again now.');
-      return;
-    }
-    setStatus(status, `Too many failed attempts on these images. Try again in ${waitText(left)}. (This slows guessing on this device; a strong passphrase is what stops offline guessing.)`, true);
-  };
-  tick();
-  lockTimer = window.setInterval(tick, 1000);
-}
 
 /** `pass` in the result is the passphrase that opens the packet: a photo's passcode resolves to the passphrase behind it. */
 async function decodeImage(img: Rgba, pass: string, pkPasses: string[] = []): Promise<{ frame: Uint8Array; mode: 'codeart' | 'stego'; pass: string } | null> {
+  const points = readPointImage(img);
+  if (points) return { frame: points.packet, mode: 'stego', pass };
   const attempts: [() => Promise<Uint8Array | { frame: Uint8Array; pass: string }> | Uint8Array, 'codeart' | 'stego'][] = [
     [() => decodeMicrodot(img), 'codeart'],
     [() => decodePlainQr(img), 'codeart'],
@@ -1179,9 +1211,11 @@ $('btn-reveal').onclick = async () => {
   const btn = $<HTMLButtonElement>('btn-reveal');
   if (btn.disabled) return;
   const status = $('reveal-status');
-  const pass = $<HTMLInputElement>('pass2').value || passkeyPass; // the passkey's passphrase is used once
+  let pass = $<HTMLInputElement>('pass2').value || passkeyPass; // the passkey's passphrase is used once
   passkeyPass = '';
   if (!images.length) return setStatus(status, 'Paste or choose the image first.', true);
+  try { pass = revealAccess.passcode(pass); }
+  catch (e) { return setStatus(status, (e as Error).message, true); }
   if (!pass) return setStatus(status, 'Enter the passphrase.', true);
   const revealImages = images.slice();
   const progress = $<HTMLProgressElement>('reveal-progress-bar');
@@ -1195,12 +1229,10 @@ $('btn-reveal').onclick = async () => {
   elapsed();
   const progressTimer = window.setInterval(elapsed, 1000);
   setStatus(status, `Checking ${revealImages.length} image${revealImages.length > 1 ? 's' : ''}…`);
-  let fp: string | undefined;
+  let finishAttempt: ((failed: boolean) => Promise<void>) | undefined;
   try {
     await sleep(30);
-    fp = await fingerprint(revealImages.map((i) => i.rgba));
-    const lock = checkLock(attemptStore, fp);
-    if (lock.locked) return showLockout(lock.waitMs);
+    finishAttempt = await revealAccess.start();
     clearResult();
     const revealToken = vanishToken;
     const frames: Uint8Array[] = [];
@@ -1247,6 +1279,7 @@ $('btn-reveal').onclick = async () => {
     // An image addressed to public keys: my stored keys are unlocked with the typed passphrase (which may also be the
     // sender's passphrase, if they added one).
     const info = parsePacket(asm.packet);
+    revealAccess.applyPolicy(asm.packet);
     let identities: Awaited<ReturnType<typeof unlockAll>> = [];
     if (info.slots) {
       identities = await unlockAll(pass);
@@ -1262,7 +1295,7 @@ $('btn-reveal').onclick = async () => {
     senderNote.textContent = sender.message;
     senderNote.className = sender.trusted ? 'status' : 'warn';
     senderNote.hidden = false;
-    recordSuccess(attemptStore, fp);
+    await finishAttempt(false);
     const text = payload.kind === 'text' ? payload.text : `📄 ${payload.name}\n${fmt(payload.data.length)}`;
 
     setStatus(status, '');
@@ -1317,7 +1350,6 @@ $('btn-reveal').onclick = async () => {
   } catch (e) {
     showTab('reveal');
     const countsAsGuess = e instanceof WrongPassphraseError || e instanceof NoSecretError;
-    if (e instanceof ExpiredError && fp) recordSuccess(attemptStore, fp); // the passphrase was right, so it is not a guess
     if (e instanceof WrongPassphraseError) {
       const card = $('panel-reveal');
       card.classList.remove('shake');
@@ -1325,10 +1357,8 @@ $('btn-reveal').onclick = async () => {
       card.classList.add('shake');
     }
     setStatus(status, (e as Error).message, true);
-    if (countsAsGuess && fp) {
-      const after = recordFailure(attemptStore, fp);
-      if (after.locked) showLockout(after.waitMs);
-    }
+    await finishAttempt?.(countsAsGuess);
+    if (e instanceof ExpiredError || e instanceof ImageLockedError) await revealAccess.destroy();
   } finally {
     clearInterval(progressTimer);
     $('reveal-progress').hidden = true;
@@ -1336,6 +1366,7 @@ $('btn-reveal').onclick = async () => {
     btn.textContent = 'Reveal';
     btn.setAttribute('aria-busy', 'false');
     btn.disabled = false;
+    await finishAttempt?.(false);
   }
 };
 

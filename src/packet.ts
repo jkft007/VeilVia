@@ -27,6 +27,7 @@
 // (Image modes are 1..6, so the low three bits are enough for the mode.)
 // The whole header is authenticated by AES-GCM, so the stored key-derivation settings cannot be altered.
 import type { KdfSpec } from './kdf';
+import { validateImagePolicy, type ImagePolicy } from './imagepolicy';
 
 export const MODE_CODEART = 1;
 export const MODE_STEGO = 2;
@@ -45,6 +46,7 @@ export const VERSION_SLOT = 3;
 export const VERSION_PK = 4;
 export const VERSION_SIGNED = 5;
 export const VERSION_PRIVATE_SIGNED = 6;
+export const VERSION_POLICY = 7;
 export const SIGNED_HEADER_LEN = 40;
 export const SIGNATURE_LEN = 64;
 export const SLOT_PASS = 1;
@@ -83,6 +85,18 @@ export interface Packet {
   ciphertext: Uint8Array;
   signature?: { publicKey: Uint8Array; value: Uint8Array; data: Uint8Array };
   privateSignature?: boolean;
+  policy?: ImagePolicy;
+}
+
+/** Access limits are visible, but are part of the AES-GCM authenticated header, not a removable outer label. */
+export function policyHeader(header: Uint8Array, policy?: ImagePolicy): Uint8Array {
+  if (!policy) return header;
+  validateImagePolicy(policy);
+  const out = new Uint8Array(header.length + 7);
+  out.set([0x53, 0x54, VERSION_POLICY, header[3], header[2], policy.attempts, policy.loads]);
+  new DataView(out.buffer).setUint32(7, policy.expires);
+  out.set(header.subarray(4), 11);
+  return out;
 }
 
 function privateSignedHeader(header: Uint8Array): Uint8Array {
@@ -232,12 +246,26 @@ export function parsePacket(buf: Uint8Array): Packet {
     if (end + SIGNATURE_LEN + 4 > buf.length) throw new PacketError('truncated signed packet');
     if (crc32(buf.subarray(0, end + SIGNATURE_LEN)) !== dv.getUint32(end + SIGNATURE_LEN)) throw new PacketError('checksum mismatch');
     const inner = buf.subarray(SIGNED_HEADER_LEN, end);
-    if (inner[2] < VERSION || inner[2] > VERSION_PK) throw new PacketError('unsupported signed packet version');
+    if ((inner[2] < VERSION || inner[2] > VERSION_PK) && inner[2] !== VERSION_POLICY) throw new PacketError('unsupported signed packet version');
     const p = parsePacket(inner);
     if (inner.length !== p.header.length + p.ciphertext.length + 4 || buf[3] !== inner[3]) throw new PacketError('damaged signed packet');
     return { ...p, version: VERSION_SIGNED, signature: { publicKey: buf.slice(4, 36), value: buf.slice(end, end + SIGNATURE_LEN), data: buf.slice(0, end) } };
   }
   if (buf.length < HEADER_LEN + TAG_LEN + 4 || buf[0] !== 0x53 || buf[1] !== 0x54) throw new PacketError('not a VeilVia messaging image');
+  if (buf[2] === VERSION_POLICY) {
+    const policy = { attempts: buf[5], loads: buf[6], expires: new DataView(buf.buffer, buf.byteOffset).getUint32(7) };
+    validateImagePolicy(policy);
+    if (![VERSION, VERSION_ARGON, VERSION_SLOT, VERSION_PK, VERSION_PRIVATE_SIGNED].includes(buf[4])) throw new PacketError('unsupported policy encryption version');
+    const dv = new DataView(buf.buffer, buf.byteOffset);
+    if (crc32(buf.subarray(0, -4)) !== dv.getUint32(buf.length - 4)) throw new PacketError('checksum mismatch');
+    const inner = new Uint8Array(buf.length - 7);
+    inner.set([0x53, 0x54, buf[4], buf[3]]);
+    inner.set(buf.subarray(11, -4), 4);
+    new DataView(inner.buffer).setUint32(inner.length - 4, crc32(inner.subarray(0, -4)));
+    const packet = parsePacket(inner);
+    if (inner.length !== packet.header.length + packet.ciphertext.length + 4) throw new PacketError('damaged policy packet');
+    return { ...packet, version: VERSION_POLICY, policy, header: buf.slice(0, packet.header.length + 7) };
+  }
   const shift = buf[2] === VERSION_PRIVATE_SIGNED ? 1 : 0;
   const v = shift ? buf[4] : buf[2];
   if (shift && (v < VERSION || v > VERSION_PK)) throw new PacketError('unsupported private signature encryption version');

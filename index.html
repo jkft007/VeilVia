@@ -81,7 +81,7 @@
         </div>
         <div id="limit-hint" class="hint advanced-only"></div>
 
-        <div class="simple-only">
+        <div class="simple-only typed-send-credential">
           <label for="simple-passcode">Recipient passcode</label>
           <input id="simple-passcode" type="password" autocomplete="off" spellcheck="false" aria-describedby="simple-code-help simple-code-note" />
           <div id="simple-code-strength" class="meter" role="meter" aria-label="Passcode strength estimate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="simple-code-meter"></i></div>
@@ -90,7 +90,7 @@
           <label class="check" id="simple-weak-row" hidden><input id="chk-simple-weak-code" type="checkbox" /> Use this short or weak passcode anyway (easier to guess)</label>
         </div>
 
-        <div class="advanced-only">
+        <div class="advanced-only typed-send-credential">
         <label for="pass">Passphrase <span class="hint" id="pass-hint">(send it to your recipient a different way)</span></label>
         <div class="row">
           <input id="pass" type="password" autocomplete="off" spellcheck="false" />
@@ -124,6 +124,7 @@
 
         <label for="mode">Packaging</label>
         <select id="mode">
+          <option value="points">Image-point passcode (ordered clicks)</option>
           <option value="codeart" selected>Code art</option>
           <option value="qr">QR code</option>
           <option value="fakeqr">Fake QR code</option>
@@ -131,6 +132,7 @@
           <option value="microdot">Microdot (tiny pixel stamp)</option>
         </select>
         <div id="mode-desc" class="hint"></div>
+        <div id="secret-point-lock" hidden></div>
 
         <div id="decoy-row" hidden>
           <label for="decoy">Decoy text <span class="hint">(what a normal QR scanner will show)</span></label>
@@ -189,6 +191,7 @@
 
         <details class="more advanced-only" id="more-opts">
           <summary>More options <span class="hint" id="opt-summary">(defaults)</span></summary>
+          <div id="secret-image-policy"></div>
           <div class="opt-grid">
             <div title="Stored inside the encrypted image. The recipient sees it unless they pick another.">
               <label for="anim-pick">Reveal animation</label>
@@ -266,9 +269,12 @@
           <input id="file-in" type="file" accept="image/*,.heic,.heif" multiple hidden />
         </div>
 
+        <div id="reveal-image-access" hidden></div>
+        <div id="reveal-typed-credentials">
         <label for="pass2" id="pass2-label">Passphrase or passcode</label>
         <input id="pass2" type="password" autocomplete="off" spellcheck="false" />
         <div id="key-reveal-hint" class="hint" hidden>If the image was sent to your public key, type your key's passphrase here.</div>
+        </div>
         <label for="sender-expected">Require a verified sender <span class="hint">(optional)</span></label>
         <select id="sender-expected"><option value="">No required sender (show signature status)</option></select>
         <p class="hint">Choose a signing contact whose fingerprint you have checked in My keys. Unsigned messages and other senders will then be refused. Encryption to your public key alone does not identify a sender.</p>
@@ -446,12 +452,20 @@
         <select id="file-encrypt-key"><option value="">Generate a one-file key and passcode-protected image</option></select>
         <p id="file-encrypt-key-info" class="hint"></p>
         <button id="btn-file-manage-keys" class="ghost small" type="button">Create or import keys in Your keys</button>
+        <div id="file-access-image-row" hidden>
+          <label class="check"><input id="file-access-image" type="checkbox" aria-describedby="file-access-image-help" /> Also create a passcode-protected file access image</label>
+          <p id="file-access-image-help" class="hint">Include the selected public key and this file's secret decryption key in an image protected by a separate passcode. This lets the recipient decrypt this file without your private key or local passphrase. Anyone with the image and passcode gains access to this file, not other files using the same key pair. A public key alone cannot decrypt it.</p>
+        </div>
         <div id="file-image-passcode-row">
+        <div id="file-image-lock"></div>
+        <div id="file-image-policy"></div>
+        <div id="file-typed-code">
         <label for="file-key-passcode">Passcode to protect the key image</label>
         <input id="file-key-passcode" type="password" autocomplete="off" spellcheck="false" aria-describedby="file-key-help file-key-strength" />
         <p id="file-key-help" class="hint">Use at least five unrelated words, not a short PIN. Anyone with the image can try guesses offline. Share the passcode by a different route, not with the image and file.</p>
         <div id="file-key-strength" class="hint" role="status"></div>
         <label id="file-key-weak-row" class="check" hidden><input id="file-key-weak" type="checkbox" /> Use this weak passcode anyway (easier to guess)</label>
+        </div>
         </div>
         <div class="actions">
           <button id="btn-encrypt-file" class="primary" type="button">Generate key &amp; encrypt file</button>
@@ -481,7 +495,7 @@
         </div>
         <div id="file-panel-decrypt" role="tabpanel" aria-labelledby="file-tab-decrypt" hidden>
         <h2>Decrypt a file</h2>
-        <p class="hint">Use the sender's one-file key image, or select a saved private key. A public key alone cannot decrypt files.</p>
+        <p class="hint">Use the sender's file key/access image, or select a saved private key. A file access image contains a secret key for this file, even if it also includes a public key. An image containing only a public key cannot decrypt files.</p>
         <label for="file-input-mode">Encrypted file input</label>
         <select id="file-input-mode">
           <option value="file">Choose or paste an encrypted file</option>
@@ -500,7 +514,7 @@
           <p class="hint">Paste data, not a filename or website link. Base64 is decoded locally and the encrypted file must still authenticate with its key.</p>
         </div>
         <label for="file-decrypt-key">Decryption key</label>
-        <select id="file-decrypt-key"><option value="">Use a one-file key image</option></select>
+        <select id="file-decrypt-key"><option value="">Use a file key/access image</option></select>
         <div id="file-received-image-row">
         <label for="decrypt-key-image">Key image (original PNG)</label>
         <input id="decrypt-key-image" type="file" accept="image/png,.png" />
@@ -508,8 +522,11 @@
           Paste the key PNG here (Ctrl/Cmd+V), or <button id="btn-paste-decrypt-key" class="ghost small" type="button">Paste key image</button>
         </div>
         </div>
+        <div id="file-image-access" hidden></div>
+        <div id="file-decrypt-typed-code">
         <label for="decrypt-file-passcode" id="decrypt-file-passcode-label">Key image passcode</label>
         <input id="decrypt-file-passcode" type="password" autocomplete="off" spellcheck="false" />
+        </div>
         <button id="btn-import-file-key-image" class="ghost small" type="button">Read key image &amp; import into Your keys</button>
         <div class="actions">
           <button id="btn-decrypt-file" class="primary" type="button">Decrypt file</button>
@@ -582,15 +599,19 @@
               <label for="key-image-key-pass">Saved key's current passphrase</label>
               <input id="key-image-key-pass" type="password" autocomplete="off" spellcheck="false" />
             </div>
+            <div id="key-export-image-lock"></div>
+            <div id="key-export-image-policy"></div>
+            <div id="key-export-typed-code">
             <label for="key-image-code">Image passcode (share separately)</label>
             <input id="key-image-code" type="password" autocomplete="off" spellcheck="false" />
             <p class="hint">Use at least five unrelated words. Image passcodes can be guessed offline. A private-key transfer is re-encrypted for this passcode; your local key passphrase is not shared.</p>
             <label class="check" id="key-image-weak-row" hidden><input id="key-image-weak" type="checkbox" /> Use this weak image passcode anyway</label>
+            </div>
             <button id="key-image-create" class="primary" type="button">Create key image</button>
             <div id="key-image-export-result" hidden>
               <div id="key-image-preview"></div>
               <a id="key-image-download" class="btn-like" download="veilvia-key.png">Download key image</a>
-              <p class="hint">Send the original PNG attachment and the website link. Share its passcode separately. The recipient can read and explicitly import it below.</p>
+              <p id="key-image-share-note" class="hint">Send the original PNG attachment and the website link. Share its passcode separately. The recipient can read and explicitly import it below.</p>
             </div>
           </details>
           <details class="more" id="key-image-import">
@@ -600,8 +621,11 @@
             <div id="key-image-paste" class="file-paste" tabindex="0" aria-label="Paste key image to import">
               Paste the key PNG here (Ctrl/Cmd+V), or <button id="btn-paste-key-image" class="ghost small" type="button">Paste key image</button>
             </div>
+            <div id="key-import-image-access" hidden></div>
+            <div id="key-import-typed-code">
             <label for="key-image-import-code">Image passcode</label>
             <input id="key-image-import-code" type="password" autocomplete="off" spellcheck="false" />
+            </div>
             <button id="key-image-read" class="ghost" type="button">Read key image</button>
             <div id="key-image-import-preview" hidden>
               <p id="key-image-import-info"></p>
@@ -702,7 +726,7 @@
           <li>Pick the <b>Packaging</b>: code art (works almost everywhere), microdot (tiny colour stamp, exact original PNG only), QR code (opens this site when scanned), fake QR code (scans as a decoy) or hidden in a photo (JPEG-safe or lossless). You can choose your own cover photo.</li>
           <li>To authenticate yourself, make an <b>Ed25519 signing key</b> once in <b>My keys</b>, back it up and share its public half. Under <b>Sign as a sender</b>, select that key and enter its passphrase for this creation. The signing passphrase stays with you. Recipients must check your signing fingerprint through a trusted channel.</li>
           <li>To keep what you send or receive, tick <b>Also keep the created image in Saved secrets</b>, or press <b>Save to Saved secrets</b> on the Reveal tab. The <b>Saved secrets</b> tab lists them, opens one on the Reveal tab again, and exports or imports them as a JSON file. Only the encrypted images are kept, never passphrases or revealed contents.</li>
-          <li>Optionally open <b>More options</b>: a reveal animation (one of 85), a reading time (which you can lock so the recipient cannot change it), an expiry from 1 minute to 30 days, and a recipient passcode. With the photo style you can also add up to 3 more messages to the same photo, each with its own passphrase. Or open <b>Send to a public key instead</b> to lock it to someone's public key, so no passphrase has to be shared (they make a key once under <b>My keys</b> and send you the public half).</li>
+          <li>Optionally open <b>More options</b>: a reveal animation (one of 85), a reading time (which you can lock so the recipient cannot change it), an expiry from 1 minute to 30 days, a recipient passcode, and image access limits (3 failed attempts and 5 loads per browser-tab session by default). With the photo style you can also add up to 3 more messages to the same photo, each with its own passphrase. Or open <b>Send to a public key instead</b> to lock it to someone's public key, so no passphrase has to be shared (they make a key once under <b>My keys</b> and send you the public half).</li>
           <li>Press <b>Create image</b>, then <b>Copy message</b> (the image, a link to this site and, for code art and QR, a direct link to the secret) and paste it into an email or chat, or download the image. Give the passphrase to your recipient by a different route.</li>
         </ol>
         <p><b>Receiving</b></p>
@@ -766,7 +790,7 @@
 
       <footer>
         AES-256-GCM, with the key derived from your passphrase by Argon2id (64 MiB of memory per guess, so mass guessing is expensive). The image proves nothing about its content, but its size hints at the message length.
-        Anyone who copies the image can try guesses offline, and nothing in a web page can limit that: a long, random passphrase is your real protection. Repeated wrong guesses on this device are also slowed down.
+        Anyone who copies the image can try guesses offline, and nothing in a web page can limit that: a long, random passphrase is your real protection. The app also clears loaded images when their local attempt, load or expiry limit is reached; this cannot erase downloaded copies or stop offline guessing.
         <br />Open source (MIT): <a href="https://github.com/jkft007/VeilVia" target="_blank" rel="noopener noreferrer">github.com/jkft007/VeilVia</a>
       </footer>
     </main>
