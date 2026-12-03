@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { decodeCodeArt, encodeCodeArt } from '../src/codeart';
-import { openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
+import { ExpiredError, openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
 import { decryptDetachedFile, encryptDetachedFile } from '../src/filecrypto';
 import { MODE_CODEART } from '../src/packet';
 import { generateKeyPair, importIdentity, type KeyType } from '../src/pubkey';
@@ -56,7 +56,8 @@ describe('separate encrypted files and passcode-protected key images', () => {
       const pair = await generateKeyPair(type);
       const identity = await importIdentity(pair.type, pair.raw, pair.pkcs8);
       const original = data(4 * 1024 * 1024 + 17);
-      const encrypted = await encryptDetachedFile(new Blob([original]), 'shared.bin', '', undefined, pair, passcode);
+      const deadline = Math.floor(Date.now() / 1000) + 300;
+      const encrypted = await encryptDetachedFile(new Blob([original]), 'shared.bin', '', undefined, pair, passcode, { attempts: 3, loads: 2, expires: deadline });
       const other = await encryptDetachedFile(new Blob(['another file']), 'other.txt', '', undefined, pair, passcode);
       const packet = decodeCodeArt(encodeCodeArt(encrypted.accessPacket!));
       for (const [image, code, identities] of [[packet, passcode, []], [null, '', [identity]]] as const) {
@@ -74,6 +75,12 @@ describe('separate encrypted files and passcode-protected key images', () => {
       await expect(decryptDetachedFile(encrypted.file.slice(0, -1), packet, passcode)).rejects.toThrow(/damaged/);
       await expect(encryptDetachedFile(new Blob([]), 'empty.txt', '', undefined, pair, '  ')).rejects.toThrow(/passcode/);
       await expect(encryptDetachedFile(new Blob([]), 'empty.txt', passcode, undefined, pair)).rejects.toThrow(/matching private key/);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(deadline * 1000);
+      try {
+        await expect(decryptDetachedFile(encrypted.file, packet, passcode)).rejects.toBeInstanceOf(ExpiredError);
+        const restored = await decryptDetachedFile(encrypted.file, null, '', undefined, [identity]);
+        expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
+      } finally { clock.mockRestore(); }
     });
   });
 

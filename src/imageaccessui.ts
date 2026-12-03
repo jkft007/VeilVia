@@ -1,4 +1,4 @@
-import { decodeCodeArt, decodeMicrodot, type Rgba } from './codeart';
+import { decodeCodeArt, decodeMicrodot, encodeCodeArt, type Rgba } from './codeart';
 import { ExpiredError, WrongPassphraseError } from './crypto';
 import { blobToRgba, generateCover, rgbaToCanvas } from './imageio';
 import { DEFAULT_IMAGE_POLICY, ImageBudget, ImageLockedError, type ImagePolicy } from './imagepolicy';
@@ -8,6 +8,7 @@ import { preparePointLock, pointPasscode, readPointImage, verifyPointPicture, ty
 import { poofCanvas } from './poof';
 import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
+import { findPhoto, hidePhoto } from './photo';
 
 let budget: ImageBudget;
 function imageBudget() {
@@ -21,12 +22,14 @@ function imageBudget() {
 }
 
 export class ImagePolicyEditor {
-  constructor(private host: HTMLElement, private expiry = true) {
+  constructor(private host: HTMLElement, private expiry = true, defaults = { loads: 5, lifetime: 0 }) {
     host.innerHTML = `<details class="more"><summary>Advanced image access limits</summary>
       <label>Failed attempts per image <select data-attempts><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
-      <label>Loads per browser-tab session <select data-loads><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
-      ${expiry ? '<label>Image expires <select data-expiry><option value="0">Never</option><option value="600">In 10 minutes</option><option value="3600">In 1 hour</option><option value="86400">In 24 hours</option><option value="604800">In 7 days</option></select></label>' : ''}
+      <label>Loads per browser-tab session <select data-loads><option>1</option><option>2</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
+      ${expiry ? '<label>Image expires <select data-expiry><option value="0">Never</option><option value="300">In 5 minutes</option><option value="600">In 10 minutes</option><option value="3600">In 1 hour</option><option value="86400">In 24 hours</option><option value="604800">In 7 days</option></select></label>' : ''}
       <p class="hint">These are local app rules, not protection against offline brute force. Failed guesses persist on this device; load counts last for this browser-tab session. Removing and adding an image does not reset them. Clearing storage, using another session or altering the app or clock can bypass them. Destroying a loaded image never erases downloaded copies or revokes keys already imported. Custom limits and expiry are visible in the original PNG's metadata and can identify it as a VeilVia image. Use strong credentials.</p></details>`;
+    host.querySelector<HTMLSelectElement>('[data-loads]')!.value = String(defaults.loads);
+    if (expiry) host.querySelector<HTMLSelectElement>('[data-expiry]')!.value = String(defaults.lifetime);
   }
   read(expires?: number): ImagePolicy {
     const value = (selector: string) => Number(this.host.querySelector<HTMLSelectElement>(selector)!.value);
@@ -37,7 +40,10 @@ export class ImagePolicyEditor {
 
 export class ImagePointSender {
   private method: HTMLSelectElement;
+  private carrier: HTMLSelectElement;
   private editor: HTMLElement;
+  private preview: HTMLElement;
+  private pickerHost: HTMLElement;
   private picker: PointPicker;
   private cover: Rgba | null = null;
   private accepted: HTMLInputElement;
@@ -46,44 +52,66 @@ export class ImagePointSender {
   private token = 0;
   constructor(private host: HTMLElement, private changed: () => void, private force = false) {
     host.innerHTML = `<label>Image lock <select data-method><option value="typed">Typed passcode</option><option value="points">Ordered image points</option></select></label>
+      <label data-carrier-row>Key image style <select data-carrier><option value="codeart">Generated code art</option><option value="picture">Choose or generate a picture</option></select></label>
       <div data-editor hidden>
         <label>Picture to hold the secret/key <input data-cover type="file" accept="image/*,.heic,.heif" /></label>
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
-        <p class="hint">Select 6 to 16 different grid regions in order. Any click inside the same region counts as the same point, at any zoom. Scroll the enlarged image for detail. Remember the order or share it through a separate trusted route; never send an annotated screenshot. Markers are not included in the exported PNG.</p>
+        <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
+        <div data-preview class="image-cover-preview"></div>
+        <p data-points class="hint">Select 6 to 16 different grid regions in order. Any click inside the same region counts as the same point, at any zoom. Scroll the enlarged image for detail. Remember the order or share it through a separate trusted route; never send an annotated screenshot. Markers are not included in the exported PNG.</p>
         <div data-picker></div>
-        <label class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Local retry and expiry rules cannot protect copied images.</label>
+        <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Local retry and expiry rules cannot protect copied images.</label>
         <p data-notice class="hint" role="status"></p>
       </div>`;
     this.method = host.querySelector('[data-method]')!;
+    this.carrier = host.querySelector('[data-carrier]')!;
     this.editor = host.querySelector('[data-editor]')!;
+    this.preview = host.querySelector('[data-preview]')!;
+    this.pickerHost = host.querySelector('[data-picker]')!;
     this.accepted = host.querySelector('[data-risk]')!;
     this.file = host.querySelector('[data-cover]')!;
     this.notice = host.querySelector('[data-notice]')!;
-    this.picker = new PointPicker(host.querySelector('[data-picker]')!, () => this.changed());
+    this.picker = new PointPicker(this.pickerHost, () => this.changed());
     if (force) { this.method.value = 'points'; this.method.parentElement!.hidden = true; }
     const sync = () => {
-      this.editor.hidden = !this.enabled;
-      if (this.enabled && !this.cover) this.generate();
+      this.syncEditor();
       this.changed();
     };
     this.method.onchange = sync;
+    this.carrier.onchange = sync;
     host.querySelector<HTMLButtonElement>('[data-generate]')!.onclick = () => this.generate();
     this.file.onchange = () => { const file = this.file.files?.[0]; if (file) void this.load(file); };
     host.addEventListener('paste', (event) => {
-      if (!this.enabled) return;
+      if (this.editor.hidden) return;
       const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
       if (!file) return;
       event.preventDefault(); event.stopPropagation();
       void this.load(file);
     });
-    this.editor.hidden = !this.enabled;
-    if (force) this.generate();
+    this.syncEditor();
   }
   get enabled(): boolean { return this.force || this.method.value === 'points'; }
+  private syncEditor(): void {
+    this.host.querySelector<HTMLElement>('[data-carrier-row]')!.hidden = this.enabled;
+    this.editor.hidden = !this.enabled && this.carrier.value !== 'picture';
+    this.preview.hidden = this.enabled;
+    this.pickerHost.hidden = !this.enabled;
+    for (const element of this.host.querySelectorAll<HTMLElement>('[data-points]')) element.hidden = !this.enabled;
+    if (!this.editor.hidden) {
+      if (!this.cover) this.generate();
+      else this.showCover();
+    }
+  }
+  private showCover(): void {
+    if (!this.cover) return;
+    this.preview.replaceChildren(...(this.enabled ? [] : [rgbaToCanvas(this.cover)]));
+    if (this.enabled) this.picker.setImage(this.cover);
+    else this.picker.clear();
+  }
   private setImage(image: Rgba): void {
     this.cover = image;
     this.accepted.checked = false;
-    this.picker.setImage(image);
+    this.showCover();
     this.changed();
   }
   private generate(): void {
@@ -102,10 +130,15 @@ export class ImagePointSender {
     }
     this.file.value = '';
     this.setImage({ width: canvas.width, height: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data });
-    this.notice.textContent = 'New picture generated locally. Choose your points before encrypting.';
+    this.notice.textContent = this.enabled ? 'New picture generated locally. Choose your points before encrypting.' : 'New picture generated locally. Protect it with the image passcode below.';
   }
   private async load(file: File): Promise<void> {
     const token = ++this.token;
+    this.cover = null;
+    this.picker.clear();
+    this.preview.replaceChildren();
+    this.notice.textContent = 'Loading picture...';
+    this.changed();
     try {
       const image = await blobToRgba(file, 2400);
       if (token !== this.token) return;
@@ -119,6 +152,11 @@ export class ImagePointSender {
     if (!this.accepted.checked) throw new Error('Accept the image-point guessing risk before encrypting.');
     return preparePointLock(this.cover, this.picker.cells);
   }
+  async render(packet: Uint8Array, passcode: string): Promise<Rgba> {
+    if (this.carrier.value !== 'picture') return encodeCodeArt(packet);
+    if (!this.cover) throw new Error('Choose or generate a picture first.');
+    return hidePhoto('lsb', this.cover, [{ pass: passcode, packet }]);
+  }
   setBusy(value: boolean): void {
     this.host.setAttribute('aria-busy', String(value));
     this.picker.setBusy(value);
@@ -128,11 +166,13 @@ export class ImagePointSender {
     this.token++;
     this.cover = null;
     this.picker.clear();
+    this.preview.replaceChildren();
     this.file.value = '';
     this.accepted.checked = false;
     this.method.value = this.force ? 'points' : 'typed';
-    this.editor.hidden = !this.enabled;
-    if (this.force) this.generate();
+    this.carrier.value = 'codeart';
+    this.notice.textContent = '';
+    this.syncEditor();
   }
 }
 
@@ -213,6 +253,19 @@ export class ImageReceiver {
       imageBudget().checkCurrent(this.id, policy, this.running);
       this.scheduleExpiry();
     }
+  }
+  async readPacket(passcode: string): Promise<Uint8Array> {
+    if (!this.ready || !this.image) throw new Error('Choose a readable, available key image first.');
+    const token = this.token;
+    if (!this.packet) {
+      let packet: Uint8Array;
+      try { packet = (await findPhoto('lsb', this.image, passcode, (frame) => { parsePacket(frame); })).frame; }
+      catch { throw new WrongPassphraseError(); }
+      if (token !== this.token) throw new DOMException('Image cleared', 'AbortError');
+      this.packet = packet;
+    }
+    this.applyPolicy(this.packet);
+    return this.packet;
   }
   async start(): Promise<(failed: boolean) => Promise<void>> {
     if (!this.ready || this.running) throw new Error('The image is unavailable or still being processed.');

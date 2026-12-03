@@ -99,17 +99,18 @@ describe('local attempt and session-load budgets', () => {
     expect(budget.remaining('different image', defaults)).toBe(3);
   });
 
-  it('allows exactly the configured session loads and keeps the last allowed load usable', () => {
+  it.each([2, 10])('allows exactly %s session loads and keeps the last allowed load usable', (loads) => {
+    const limits = { ...policy, loads };
     const persistent = memoryStore();
     const session = memoryStore();
     let budget = new ImageBudget(persistent, session);
-    for (let i = 0; i < policy.loads; i++) {
+    for (let i = 0; i < loads; i++) {
       budget = new ImageBudget(persistent, session);
-      budget.load('image', policy);
-      budget.begin('image', policy)();
+      budget.load('image', limits);
+      budget.begin('image', limits)();
     }
-    expect(() => budget.load('image', policy)).toThrow(/10 loads/);
-    expect(() => new ImageBudget(persistent, memoryStore()).load('image', policy)).not.toThrow();
+    expect(() => budget.load('image', limits)).toThrow(new RegExp(`${loads} loads`));
+    expect(() => new ImageBudget(persistent, memoryStore()).load('image', limits)).not.toThrow();
     expect(() => budget.load('expired', { ...policy, expires: 100 }, 100000)).toThrow(/expired/);
     expect(() => budget.load('invalid', { ...policy, attempts: 0 })).toThrow(/Unsupported/);
   });

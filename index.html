@@ -453,8 +453,8 @@
         <p id="file-encrypt-key-info" class="hint"></p>
         <button id="btn-file-manage-keys" class="ghost small" type="button">Create or import keys in Your keys</button>
         <div id="file-access-image-row" hidden>
-          <label class="check"><input id="file-access-image" type="checkbox" aria-describedby="file-access-image-help" /> Also create a passcode-protected file access image</label>
-          <p id="file-access-image-help" class="hint">Include the selected public key and this file's secret decryption key in an image protected by a separate passcode. This lets the recipient decrypt this file without your private key or local passphrase. Anyone with the image and passcode gains access to this file, not other files using the same key pair. A public key alone cannot decrypt it.</p>
+          <label class="check"><input id="file-access-image" type="checkbox" aria-describedby="file-access-image-help" /> Create a protected file access image (includes public key)</label>
+          <p id="file-access-image-help" class="hint">Recommended when selecting your own key pair; enabled by default for your keys. Choose code art or your own picture below. The image contains the selected public key and this file's secret decryption key, protected by a separate passcode or ordered image points. The recipient does not need your private key or local passphrase. Only turn this off when the recipient already has the matching private key. A public key alone cannot decrypt files.</p>
         </div>
         <div id="file-image-passcode-row">
         <div id="file-image-lock"></div>

@@ -1,4 +1,3 @@
-import { decodeCodeArt, encodeCodeArt } from './codeart';
 import { blobToRgba, canvasToBlob, rgbaToCanvas } from './imageio';
 import { initFilePaste } from './filetransfer';
 import { createFileKeyImage, createKeyImage, openKeyImage, protectImportedFileKey, type OpenedKeyImage } from './keyimages';
@@ -45,7 +44,7 @@ export function initKeyImagesUi(deps: { refreshKeys: () => Promise<void>; showKe
     clearExport();
     $('key-export-typed-code').hidden = pointSender.enabled;
   });
-  const imagePolicy = new ImagePolicyEditor($('key-export-image-policy'));
+  const imagePolicy = new ImagePolicyEditor($('key-export-image-policy'), true, { loads: 2, lifetime: 300 });
   $('key-export-image-policy').addEventListener('change', clearExport);
   const imageAccess = new ImageReceiver($('key-import-image-access'), () => {
     clearImport();
@@ -162,7 +161,7 @@ export function initKeyImagesUi(deps: { refreshKeys: () => Promise<void>; showKe
         packet = await createFileKeyImage(key, keyPassphrase, passcode, policy);
       }
       if (current !== generation) return;
-      const canvas = rgbaToCanvas({ ...(pointLock ? pointLock.wrap(packet) : encodeCodeArt(packet)), policy });
+      const canvas = rgbaToCanvas({ ...(pointLock ? pointLock.wrap(packet) : await pointSender.render(packet, passcode)), policy });
       canvas.setAttribute('role', 'img');
       canvas.setAttribute('aria-label', pointLock ? 'Image-point-locked key image' : 'Passcode-protected key image');
       const png = await canvasToBlob(canvas);
@@ -171,7 +170,7 @@ export function initKeyImagesUi(deps: { refreshKeys: () => Promise<void>; showKe
       $<HTMLAnchorElement>('key-image-download').href = exportUrl;
       $('key-image-preview').replaceChildren(canvas);
       $('key-image-export-result').hidden = false;
-      $('key-image-share-note').textContent = `Send the original PNG attachment and website link. Share the ${pointLock ? 'point order' : 'passcode'} separately. The recipient can explicitly import it below. Image access limits cannot revoke keys already imported.`;
+      $('key-image-share-note').textContent = `Send the original PNG attachment and website link. Share the ${pointLock ? 'point order' : 'passcode'} separately. Maximum ${policy.loads} loads per browser-tab session.${policy.expires ? ` Expires ${new Date(policy.expires * 1000).toLocaleString()}.` : ''} The recipient can explicitly import it below. Image access limits cannot revoke keys already imported.`;
       input('key-image-code').value = '';
       input('key-image-key-pass').value = '';
       input('key-image-private-confirm').checked = false;
@@ -194,9 +193,7 @@ export function initKeyImagesUi(deps: { refreshKeys: () => Promise<void>; showKe
       if (!opened) {
         passcode = imageAccess.passcode(passcode);
         if (!passcode.trim()) throw new Error('Enter the image passcode.');
-        const packet = imageAccess.packet;
-        if (!packet) throw new Error('This image is not a supported key image.');
-        opened = await imageAccess.run(() => openKeyImage(packet, passcode));
+        opened = await imageAccess.run(async () => openKeyImage(await imageAccess.readPacket(passcode), passcode));
       }
       const description = opened.kind === 'file'
         ? `One-file decryption key. File ID: ${opened.id}. It can only decrypt its original file.${opened.publicKey ? ` Included public key fingerprint: ${await fingerprintWords(opened.publicKey)}. The secret file key, not the public key, grants decryption. This is not proof of the sender's identity.` : ''}`

@@ -1,4 +1,3 @@
-import { decodeCodeArt, encodeCodeArt } from './codeart';
 import { decryptDetachedFile, encryptDetachedFile } from './filecrypto';
 import { blobToRgba, canvasToBlob, rgbaToCanvas } from './imageio';
 import { decodeEncryptedFileBase64, encodeEncryptedFileBase64, initFilePaste } from './filetransfer';
@@ -94,7 +93,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     const decryption = [new Option('Use a file key/access image', '')];
     for (const key of keys) {
       if (key.type === 'ed25519') continue;
-      encryption.push(new Option(`${key.label} (your public key)`, `pair:${key.id}`));
+      encryption.push(new Option(`${key.label} (your key pair)`, `pair:${key.id}`));
       decryption.push(new Option(`${key.label} (private key)`, `pair:${key.id}`));
     }
     for (const contact of contacts) if (contact.type !== 'ed25519') encryption.push(new Option(`${contact.label} (contact's public key)`, `contact:${contact.id}`));
@@ -104,7 +103,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     syncKeyMode();
     const selected = select('file-encrypt-key').value;
     const key = selected.startsWith('pair:') ? keys.find((k) => k.id === selected.slice(5)) : contacts.find((k) => k.id === selected.slice(8));
-    const note = key ? `Fingerprint: ${await fingerprintWords({ type: key.type, raw: key.pub })}. ${selected.startsWith('pair:') ? 'You selected your own key pair; encryption uses its public half, not your private key.' : 'Check these words with the recipient.'} The recipient needs the matching private key or a file access image created below. An image containing only a public key cannot decrypt files.` : '';
+    const note = key ? `Fingerprint: ${await fingerprintWords({ type: key.type, raw: key.pub })}. ${selected.startsWith('pair:') ? 'For sharing, keep the file access image enabled below: it includes your public key and the secret key for this one file, never your private key.' : 'Check these words with the recipient. They can use the matching private key, or you can create a file access image below.'} The file is encrypted with a fresh AES key; the selected public key protects a recovery copy. A public key alone cannot decrypt it.` : '';
     if (select('file-encrypt-key').value === selected) $('file-encrypt-key-info').textContent = note;
   };
   const clearDownload = (id: string) => {
@@ -139,7 +138,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     $('file-receive-result').hidden = true;
   };
   const filePointSender = new ImagePointSender($('file-image-lock'), () => { clearSent(); syncKeyMode(); });
-  const fileImagePolicy = new ImagePolicyEditor($('file-image-policy'));
+  const fileImagePolicy = new ImagePolicyEditor($('file-image-policy'), true, { loads: 2, lifetime: 300 });
   $('file-image-policy').addEventListener('change', clearSent);
   const fileImageAccess = new ImageReceiver($('file-image-access'), () => {
     input('decrypt-key-image').value = '';
@@ -186,7 +185,7 @@ export function initFilesUi(siteBase: () => string, deps: {
   $('file-base64-input').addEventListener('input', clearReceived);
   select('file-encrypt-key').addEventListener('change', () => {
     clearSent();
-    input('file-access-image').checked = false;
+    input('file-access-image').checked = select('file-encrypt-key').value.startsWith('pair:');
     input('file-key-passcode').value = '';
     updateStrength();
     syncKeyMode();
@@ -210,9 +209,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     try {
       const passcode = fileImageAccess.passcode(input('decrypt-file-passcode').value);
       if (!passcode.trim()) throw new Error('Enter the key image passcode.');
-      const packet = fileImageAccess.packet;
-      if (!packet) throw new Error('This image is not a supported file key image.');
-      const opened = await fileImageAccess.run(() => openKeyImage(packet, passcode));
+      const opened = await fileImageAccess.run(async () => openKeyImage(await fileImageAccess.readPacket(passcode), passcode));
       if (input('decrypt-key-image').files?.[0] !== image) return;
       input('decrypt-file-passcode').value = '';
       await deps.inspectKeyImage(image, passcode, opened);
@@ -241,7 +238,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     }
     const current = generation;
     busy(true);
-    status(selected ? 'Locking a fresh file key to the selected public key...' : 'Generating a random file key and protecting it with your passcode...');
+    status(hasImage ? 'Encrypting the file and creating its protected access image...' : 'Locking a fresh file key to the selected public key...');
     try {
       let recipient: PublicKey | undefined;
       let shareKey: { label: string; own: boolean } | undefined;
@@ -258,7 +255,7 @@ export function initFilesUi(siteBase: () => string, deps: {
       if (current !== generation) return;
       if (hasImage) {
         const packet = selected ? encrypted.accessPacket! : encrypted.keyPacket;
-        const canvas = rgbaToCanvas({ ...(pointLock ? pointLock.wrap(packet) : encodeCodeArt(packet)), policy });
+        const canvas = rgbaToCanvas({ ...(pointLock ? pointLock.wrap(packet) : await filePointSender.render(packet, passcode)), policy });
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', pointLock ? 'Image-point-locked file access image' : 'Passcode-protected file access image');
         const png = await canvasToBlob(canvas);
@@ -276,7 +273,7 @@ export function initFilesUi(siteBase: () => string, deps: {
       $('file-send-key-note').textContent = hasImage
         ? `The image contains this file's random 256-bit decryption key${selected ? ' and the selected public key, but never your private key' : ''}. Anyone with the image and ${pointLock ? 'correct point order' : 'passcode'} can open this file only. Keep the original PNG unchanged and share the ${pointLock ? 'point order' : 'passcode'} separately. You can import the one-file key into Your keys.${selected ? ' The matching saved private key can still decrypt without the image.' : ` Losing the image or ${pointLock ? 'point order' : 'passcode'} means the file cannot be recovered.`} Image limits do not revoke keys already imported or erase downloaded files. This file is not signed.`
         : 'Only the matching private key can decrypt this file. Selecting your own key does not give the recipient that private key. To share access to just this file without transferring your private key, enable the file access image option and encrypt again. A public-key image grants encryption access only. This file is not signed.';
-      $<HTMLTextAreaElement>('file-share-message').value = fileShareMessage(link, !!hasImage, shareKey, pointLock ? 'points' : 'passcode');
+      $<HTMLTextAreaElement>('file-share-message').value = fileShareMessage(link, !!hasImage, shareKey, pointLock ? 'points' : 'passcode', policy);
       $('file-send-result').hidden = false;
       input('file-key-passcode').value = '';
       updateStrength();
@@ -322,12 +319,12 @@ export function initFilesUi(siteBase: () => string, deps: {
         const key = (await listFileKeys()).find((k) => k.id === selected.slice(5));
         if (!key) throw new Error('That one-file key is no longer available.');
         packet = key.packet;
-      } else {
-        packet = fileImageAccess.packet;
-        if (!packet) throw new Error('This image is not a supported file key image.');
       }
       if (current !== generation) return;
-      const decrypt = () => decryptDetachedFile(file!, packet, passcode, progress('Decrypting', current), identities);
+      const decrypt = async () => {
+        if (!selected) packet = await fileImageAccess.readPacket(passcode);
+        return decryptDetachedFile(file!, packet, passcode, progress('Decrypting', current), identities);
+      };
       const decrypted = await (selected ? decrypt() : fileImageAccess.run(decrypt));
       if (current !== generation) return;
       setDownload('download-decrypted-file', decrypted.file, decrypted.name);
@@ -383,7 +380,7 @@ export function initFilesUi(siteBase: () => string, deps: {
     clearSent();
     clearReceived();
     for (const id of ['encrypt-file', 'file-key-passcode', 'decrypt-file', 'decrypt-key-image', 'decrypt-file-passcode']) input(id).value = '';
-    input('file-access-image').checked = false;
+    input('file-access-image').checked = select('file-encrypt-key').value.startsWith('pair:');
     $<HTMLTextAreaElement>('file-base64-input').value = '';
     updateStrength();
     syncKeyMode();

@@ -85,7 +85,8 @@ export async function encryptDetachedFile(
   try {
     const key = await importKey(raw, 'encrypt');
     const record: FileKeyRecord = { format: 'veilvia-file-key', version: 1, id: hex(header.subarray(8, 24)), key: hex(raw) };
-    const keyPacket = await sealPayload({ kind: 'text', text: JSON.stringify(record) }, passcode, MODE_CODEART, undefined, 0, 0, '', 0, recipient ? [recipient] : [], false, undefined, 'public', policy);
+    // Image expiry must not expire the private-key recovery envelope embedded in the file.
+    const keyPacket = await sealPayload({ kind: 'text', text: JSON.stringify(record) }, passcode, MODE_CODEART, undefined, 0, 0, '', 0, recipient ? [recipient] : [], false, undefined, 'public', recipient ? undefined : policy);
     const accessPacket = accessImagePasscode === undefined ? undefined : await sealPayload({
       kind: 'text', text: JSON.stringify({ ...record, publicKey: await encodePublicKey(recipient!) }),
     }, accessImagePasscode, MODE_CODEART, undefined, 0, 0, '', 0, [], false, undefined, 'public', policy);
