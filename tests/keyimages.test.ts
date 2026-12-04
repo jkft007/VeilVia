@@ -84,20 +84,24 @@ describe('saved encryption key images', () => {
 
   it('imports saved-key file access images as one-file keys with the public half but no private-key backup', async () => {
     const pair = await generateKeyPair('x25519');
-    const encrypted = await encryptDetachedFile(new Blob(['one file only']), 'shared.txt', '', undefined, pair, imagePass);
+    const message = Array.from({ length: 2000 }, (_, i) => String.fromCharCode(0x4e00 + (Math.imul(i, 7919) & 0x3fff))).join('');
+    const encrypted = await encryptDetachedFile(new Blob(['one file only']), 'shared.txt', '', undefined, pair, imagePass, undefined, message);
     const opened = await openKeyImage(imageRoundtrip(encrypted.accessPacket!), imagePass);
     if (opened.kind !== 'file') throw new Error('Expected file access key');
     expect(opened.publicKey).toEqual({ type: pair.type, raw: pair.raw });
     expect(opened.record.publicKey).toBe(await encodePublicKey(pair));
+    expect(opened.record.message).toBe(message);
     const payload = await openPayload(encrypted.accessPacket!, imagePass);
     if (payload.kind !== 'text') throw new Error('Expected text');
-    expect(Object.keys(JSON.parse(payload.text)).sort()).toEqual(['format', 'id', 'key', 'publicKey', 'version']);
+    expect(Object.keys(JSON.parse(payload.text)).sort()).toEqual(['format', 'id', 'key', 'message', 'publicKey', 'version']);
     const saved = await protectImportedFileKey(opened.record, 'Shared attachment', localPass);
     await expect(decryptDetachedFile(encrypted.file, saved.packet, imagePass)).rejects.toThrow();
     expect(await (await decryptDetachedFile(encrypted.file, saved.packet, localPass)).file.text()).toBe('one file only');
+    expect((await decryptDetachedFile(encrypted.file, saved.packet, localPass)).message).toBe(message);
     const exported = imageRoundtrip(await createFileKeyImage(saved, localPass, importedPass));
     expect((await openKeyImage(exported, importedPass)).kind).toBe('file');
     expect(await (await decryptDetachedFile(encrypted.file, exported, importedPass)).file.text()).toBe('one file only');
+    expect((await decryptDetachedFile(encrypted.file, exported, importedPass)).message).toBe(message);
     const other = await encryptDetachedFile(new Blob(['not shared']), 'private.txt', '', undefined, pair);
     await expect(decryptDetachedFile(other.file, saved.packet, localPass)).rejects.toThrow(/different encrypted file/);
     const malformed = await sealPayload({ kind: 'text', text: JSON.stringify({ ...opened.record, publicKey: 'not a public key' }) }, imagePass, MODE_CODEART);

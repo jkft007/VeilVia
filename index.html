@@ -474,6 +474,9 @@
         <label id="file-key-weak-row" class="check" hidden><input id="file-key-weak" type="checkbox" /> Use this weak passcode anyway (easier to guess)</label>
         </div>
         </div>
+        <label for="file-message">Private message for the recipient (optional)</label>
+        <textarea id="file-message" rows="3" maxlength="2000" autocomplete="off" spellcheck="false" aria-describedby="file-message-help" placeholder="A note to go with this file..."></textarea>
+        <p id="file-message-help" class="hint">Up to 2,000 characters, encrypted alongside the file key. Shown after successful file decryption, including when using a saved private key. Not included in the copied sharing instructions.</p>
         <div class="actions">
           <button id="btn-encrypt-file" class="primary" type="button">Generate key &amp; encrypt file</button>
         </div>
@@ -540,6 +543,11 @@
         </div>
         <div id="file-receive-result" hidden>
           <a id="download-decrypted-file" class="btn-like">Save decrypted file</a>
+          <div id="file-received-message-row" hidden>
+            <label for="file-received-message">Message included with the file key</label>
+            <textarea id="file-received-message" rows="4" readonly spellcheck="false"></textarea>
+            <p class="hint">Encrypted alongside the file key. The sender's identity is not verified.</p>
+          </div>
           <p class="warn">Only open files from someone you trust. Decryption does not prove a file is safe; executable files and documents can contain harmful content. Files are never opened automatically.</p>
           <p class="hint">The decrypted download stays available until you clear it or leave the page. Saved downloads are not cleared by the website.</p>
         </div>

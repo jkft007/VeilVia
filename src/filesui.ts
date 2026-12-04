@@ -136,6 +136,8 @@ export function initFilesUi(siteBase: () => string, deps: {
     clearDownload('download-decrypted-file');
     $('download-decrypted-file').textContent = 'Save decrypted file';
     $('file-receive-result').hidden = true;
+    $<HTMLTextAreaElement>('file-received-message').value = '';
+    $('file-received-message-row').hidden = true;
   };
   const filePointSender = new ImagePointSender($('file-image-lock'), () => { clearSent(); syncKeyMode(); });
   const fileImagePolicy = new ImagePolicyEditor($('file-image-policy'), true, { loads: 2, lifetime: 300 });
@@ -176,6 +178,7 @@ export function initFilesUi(siteBase: () => string, deps: {
   };
   input('file-key-passcode').addEventListener('input', () => { clearSent(); updateStrength(); });
   input('encrypt-file').addEventListener('change', clearSent);
+  $('file-message').addEventListener('input', clearSent);
   for (const [file, zone, button] of [
     ['encrypt-file', 'encrypt-file-paste', 'btn-paste-encrypt-file'],
     ['decrypt-file', 'decrypt-file-paste', 'btn-paste-decrypt-file'],
@@ -251,7 +254,7 @@ export function initFilesUi(siteBase: () => string, deps: {
         shareKey = { label: key.label, own: selected.startsWith('pair:') };
       }
       const policy = fileImagePolicy.read();
-      const encrypted = await encryptDetachedFile(file, file.name, selected ? '' : passcode, progress('Encrypting', current), recipient, selected && hasImage ? passcode : undefined, policy);
+      const encrypted = await encryptDetachedFile(file, file.name, selected ? '' : passcode, progress('Encrypting', current), recipient, selected && hasImage ? passcode : undefined, policy, $<HTMLTextAreaElement>('file-message').value);
       if (current !== generation) return;
       if (hasImage) {
         const packet = selected ? encrypted.accessPacket! : encrypted.keyPacket;
@@ -329,6 +332,8 @@ export function initFilesUi(siteBase: () => string, deps: {
       if (current !== generation) return;
       setDownload('download-decrypted-file', decrypted.file, decrypted.name);
       $('download-decrypted-file').textContent = `Save ${decrypted.name}`;
+      $<HTMLTextAreaElement>('file-received-message').value = decrypted.message ?? '';
+      $('file-received-message-row').hidden = !decrypted.message;
       $('file-receive-result').hidden = false;
       input('decrypt-file-passcode').value = '';
       status('File decrypted and authenticated. Save it, then clear the result when finished.');
@@ -382,9 +387,10 @@ export function initFilesUi(siteBase: () => string, deps: {
     for (const id of ['encrypt-file', 'file-key-passcode', 'decrypt-file', 'decrypt-key-image', 'decrypt-file-passcode']) input(id).value = '';
     input('file-access-image').checked = select('file-encrypt-key').value.startsWith('pair:');
     $<HTMLTextAreaElement>('file-base64-input').value = '';
+    $<HTMLTextAreaElement>('file-message').value = '';
     updateStrength();
     syncKeyMode();
-    status('Files, passcodes and download links cleared from this page.');
+    status('Files, messages, passcodes and download links cleared from this page.');
   };
   $('btn-clear-files').onclick = clearAll;
   window.addEventListener('pagehide', clearAll);

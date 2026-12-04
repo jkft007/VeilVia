@@ -119,15 +119,18 @@ describe('ordered picture-region locks', () => {
 
   it('unlocks a file key and imports it with independent local protection', async () => {
     const lock = await prepareTolerantPointLock(cover(), locations);
-    const encrypted = await encryptDetachedFile(new Blob(['file protected by ordered picture points']), 'mail.txt', lock.passcode);
+    const message = 'A private note inside the picture-point key';
+    const encrypted = await encryptDetachedFile(new Blob(['file protected by ordered picture points']), 'mail.txt', lock.passcode, undefined, undefined, undefined, undefined, message);
     const image = lock.wrap(encrypted.keyPacket);
     const envelope = readPointImage(image)!;
     const passcode = pointPasscode(envelope, pointCells(envelope, locations.map((point) => ({ x: point.x + 0.02, y: point.y - 0.02 }))));
     const restored = await decryptDetachedFile(encrypted.file, envelope.packet, passcode);
     expect(await restored.file.text()).toBe('file protected by ordered picture points');
+    expect(restored.message).toBe(message);
     const opened = await openKeyImage(envelope.packet, passcode);
     if (opened.kind !== 'file') throw new Error('Expected file key');
     const saved = await protectImportedFileKey(opened.record, 'Picture access', 'independent local password');
     expect(await (await decryptDetachedFile(encrypted.file, saved.packet, 'independent local password')).file.text()).toBe('file protected by ordered picture points');
+    expect((await decryptDetachedFile(encrypted.file, saved.packet, 'independent local password')).message).toBe(message);
   });
 });

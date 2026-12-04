@@ -5,13 +5,15 @@ import { decodeEncryptedFileBase64, encodeEncryptedFileBase64, fileFromClipboard
 describe('Base64 encrypted files', () => {
   it('roundtrips exact encrypted bytes across Base64 chunk boundaries, including email line breaks', async () => {
     const original = Uint8Array.from({ length: 1024 * 1024 + 19 }, (_, i) => (Math.imul(i, 7919) >>> 3) & 255);
-    const encrypted = await encryptDetachedFile(new Blob([original]), 'attachment.bin', 'transport code');
+    const message = 'A private note accompanying the Base64 file';
+    const encrypted = await encryptDetachedFile(new Blob([original]), 'attachment.bin', 'transport code', undefined, undefined, undefined, undefined, message);
     const text = await encodeEncryptedFileBase64(encrypted.file);
     expect(text).toBe(Buffer.from(await encrypted.file.arrayBuffer()).toString('base64'));
     const wrapped = text.match(/.{1,76}/g)!.join('\r\n');
     const decoded = await decodeEncryptedFileBase64(wrapped);
     expect(Buffer.compare(Buffer.from(await decoded.arrayBuffer()), Buffer.from(await encrypted.file.arrayBuffer()))).toBe(0);
     const result = await decryptDetachedFile(decoded, encrypted.keyPacket, 'transport code');
+    expect(result.message).toBe(message);
     expect(Buffer.compare(Buffer.from(await result.file.arrayBuffer()), original)).toBe(0);
     const dataUrl = await decodeEncryptedFileBase64(`data:application/octet-stream;base64,${text}`);
     expect(dataUrl.size).toBe(encrypted.file.size);

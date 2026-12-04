@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { decodeCodeArt, encodeCodeArt } from '../src/codeart';
 import { ExpiredError, openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
-import { decryptDetachedFile, encryptDetachedFile } from '../src/filecrypto';
+import { decryptDetachedFile, encryptDetachedFile, MAX_FILE_MESSAGE_LENGTH, parseFileKeyRecord } from '../src/filecrypto';
 import { MODE_CODEART } from '../src/packet';
 import { generateKeyPair, importIdentity, type KeyType } from '../src/pubkey';
 
@@ -21,10 +21,42 @@ describe('separate encrypted files and passcode-protected key images', () => {
     const packet = decodeCodeArt(encodeCodeArt(encrypted.keyPacket));
     const restored = await decryptDetachedFile(encrypted.file, packet, passcode);
     expect(restored.name).toBe('données 📄.bin');
+    expect(restored.message).toBeUndefined();
     expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
     expect(new TextDecoder().decode(await encrypted.file.arrayBuffer())).not.toContain('données');
     await expect(openPayload(packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
     await expect(decryptDetachedFile(encrypted.file, packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
+  });
+
+  it('encrypts a multiline Unicode message with the file key, preserving it as literal text', async () => {
+    const message = '  For you 🎁\n<script>do not run this</script>\nありがとう\n  ';
+    const encrypted = await encryptDetachedFile(new Blob(['attachment']), 'gift.txt', passcode, undefined, undefined, undefined, undefined, message);
+    const packet = decodeCodeArt(encodeCodeArt(encrypted.keyPacket));
+    const restored = await decryptDetachedFile(encrypted.file, packet, passcode);
+    expect(restored.message).toBe(message);
+    expect(await restored.file.text()).toBe('attachment');
+    const opened = await openPayload(packet, passcode);
+    expect(opened.kind === 'text' && JSON.parse(opened.text).message).toBe(message);
+    const decode = new TextDecoder();
+    expect(decode.decode(await encrypted.file.arrayBuffer())).not.toContain('For you');
+    expect(decode.decode(packet)).not.toContain('For you');
+    const tampered = packet.slice();
+    tampered[tampered.length - 1] ^= 1;
+    await expect(decryptDetachedFile(encrypted.file, tampered, passcode)).rejects.toThrow();
+    await expect(decryptDetachedFile(await replace(encrypted.file, encrypted.file.size - 1), packet, passcode)).rejects.toThrow(/damaged/);
+  });
+
+  it('accepts maximum-length Unicode and JSON-escaped messages and rejects longer or malformed messages', async () => {
+    for (const message of ['界'.repeat(MAX_FILE_MESSAGE_LENGTH), '\0'.repeat(MAX_FILE_MESSAGE_LENGTH)]) {
+      const encrypted = await encryptDetachedFile(new Blob([]), 'empty.txt', passcode, undefined, undefined, undefined, undefined, message);
+      expect((await decryptDetachedFile(encrypted.file, encrypted.keyPacket, passcode)).message).toBe(message);
+    }
+    const tooLong = 'x'.repeat(MAX_FILE_MESSAGE_LENGTH + 1);
+    await expect(encryptDetachedFile(new Blob([]), 'empty.txt', passcode, undefined, undefined, undefined, undefined, tooLong)).rejects.toThrow(/2000 characters/);
+    const record = { format: 'veilvia-file-key', version: 1, id: '00'.repeat(16), key: '00'.repeat(32) };
+    for (const message of [null, 17, {}, [], tooLong]) {
+      expect(() => parseFileKeyRecord(JSON.stringify({ ...record, message }))).toThrow(/file message/);
+    }
   });
 
   describe.each<KeyType>(['x25519', 'p256'])('detached files with saved key pairs (%s)', (type) => {
@@ -34,7 +66,8 @@ describe('separate encrypted files and passcode-protected key images', () => {
       const other = await generateKeyPair(type);
       const otherIdentity = await importIdentity(other.type, other.raw, other.pkcs8);
       const original = data(4 * 1024 * 1024 + 17);
-      const a = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
+      const message = 'Private-key-only recipient note';
+      const a = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair, undefined, undefined, message);
       const b = await encryptDetachedFile(new Blob([original]), 'recipient.bin', '', undefined, pair);
       expect(a.accessPacket).toBeUndefined();
       expect(new TextDecoder().decode(await a.file.slice(0, 8).arrayBuffer())).toBe('VVFILE02');
@@ -44,6 +77,8 @@ describe('separate encrypted files and passcode-protected key images', () => {
       await expect(decryptDetachedFile(a.file, null, '', undefined, [otherIdentity])).rejects.toThrow();
       const restored = await decryptDetachedFile(a.file, null, '', undefined, [identity]);
       expect(restored.name).toBe('recipient.bin');
+      expect(restored.message).toBe(message);
+      expect(new TextDecoder().decode(await a.file.arrayBuffer())).not.toContain(message);
       expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
       await expect(decryptDetachedFile(await replace(a.file, a.file.size - 1), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
       await expect(decryptDetachedFile(await replace(a.file, 24), null, '', undefined, [identity])).rejects.toThrow(/damaged/);
@@ -57,12 +92,14 @@ describe('separate encrypted files and passcode-protected key images', () => {
       const identity = await importIdentity(pair.type, pair.raw, pair.pkcs8);
       const original = data(4 * 1024 * 1024 + 17);
       const deadline = Math.floor(Date.now() / 1000) + 300;
-      const encrypted = await encryptDetachedFile(new Blob([original]), 'shared.bin', '', undefined, pair, passcode, { attempts: 3, loads: 2, expires: deadline });
+      const message = 'The same private note through either recovery route';
+      const encrypted = await encryptDetachedFile(new Blob([original]), 'shared.bin', '', undefined, pair, passcode, { attempts: 3, loads: 2, expires: deadline }, message);
       const other = await encryptDetachedFile(new Blob(['another file']), 'other.txt', '', undefined, pair, passcode);
       const packet = decodeCodeArt(encodeCodeArt(encrypted.accessPacket!));
       for (const [image, code, identities] of [[packet, passcode, []], [null, '', [identity]]] as const) {
         const restored = await decryptDetachedFile(encrypted.file, image, code, undefined, [...identities]);
         expect(restored.name).toBe('shared.bin');
+        expect(restored.message).toBe(message);
         expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
       }
       await expect(decryptDetachedFile(encrypted.file, packet, 'wrong passcode')).rejects.toBeInstanceOf(WrongPassphraseError);
@@ -79,6 +116,7 @@ describe('separate encrypted files and passcode-protected key images', () => {
       try {
         await expect(decryptDetachedFile(encrypted.file, packet, passcode)).rejects.toBeInstanceOf(ExpiredError);
         const restored = await decryptDetachedFile(encrypted.file, null, '', undefined, [identity]);
+        expect(restored.message).toBe(message);
         expect(Buffer.compare(await bytes(restored.file), original)).toBe(0);
       } finally { clock.mockRestore(); }
     });

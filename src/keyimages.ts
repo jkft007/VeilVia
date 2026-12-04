@@ -1,5 +1,5 @@
 import { openPayload, sealPayload } from './crypto';
-import { parseFileKeyRecord, type FileKeyRecord } from './filecrypto';
+import { MAX_FILE_KEY_PACKET, parseFileKeyRecord, type FileKeyRecord } from './filecrypto';
 import { exportBackup, parseBackup, reprotectKey, unprotectKey, type StoredFileKey, type StoredKey } from './keystore';
 import { MODE_CODEART } from './packet';
 import { decodePublicKey, encodePublicKey, keyId, unwrapWith, wrapForRecipient, type PublicKey } from './pubkey';
@@ -27,7 +27,7 @@ export async function createKeyImage(
 
 export async function openKeyImage(packet: Uint8Array, passcode: string): Promise<OpenedKeyImage> {
   if (!passcode.trim()) throw new Error('Enter the key image passcode.');
-  if (packet.length > 8192) throw new Error('This image is too large to be a supported key image.');
+  if (packet.length > MAX_FILE_KEY_PACKET) throw new Error('This image is too large to be a supported key image.');
   const opened = await openPayload(packet, passcode);
   if (opened.kind !== 'text') throw new Error('This image does not contain a supported key.');
   const expiry = opened.expires ? { expires: opened.expires } : {};

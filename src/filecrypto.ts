@@ -11,7 +11,9 @@ const HEADER_SIZE = 42;
 const TAG_SIZE = 16;
 const CHUNK_SIZE = 4 * 1024 * 1024;
 const MAX_NAME_SIZE = 480;
-const MAX_KEY_PACKET = 4096;
+// Allow six-byte JSON escapes per message character plus the key and encryption envelope.
+export const MAX_FILE_KEY_PACKET = 16 * 1024;
+export const MAX_FILE_MESSAGE_LENGTH = 2000;
 const bs = (data: Uint8Array) => data as unknown as BufferSource;
 const hex = (data: Uint8Array) => Array.from(data, (b) => b.toString(16).padStart(2, '0')).join('');
 const unhex = (text: string) => Uint8Array.from(text.match(/../g)!, (pair) => parseInt(pair, 16));
@@ -23,6 +25,7 @@ export interface FileKeyRecord {
   id: string;
   key: string;
   publicKey?: string;
+  message?: string;
 }
 
 export function parseFileKeyRecord(text: string): FileKeyRecord {
@@ -41,7 +44,10 @@ export function parseFileKeyRecord(text: string): FileKeyRecord {
   if (record.publicKey !== undefined && (typeof record.publicKey !== 'string' || record.publicKey.length > 256 || !/^stpub1:[A-Za-z0-9_-]+$/.test(record.publicKey))) {
     throw new Error('This image is not a supported file key.');
   }
-  return { format: record.format, version: record.version, id: record.id, key: record.key, ...(record.publicKey ? { publicKey: record.publicKey } : {}) };
+  if (record.message !== undefined && (typeof record.message !== 'string' || record.message.length > MAX_FILE_MESSAGE_LENGTH)) {
+    throw new Error('This image contains an unsupported file message.');
+  }
+  return { format: record.format, version: record.version, id: record.id, key: record.key, ...(record.publicKey ? { publicKey: record.publicKey } : {}), ...(record.message ? { message: record.message } : {}) };
 }
 
 function chunkCount(size: number): number {
@@ -69,7 +75,9 @@ export async function encryptDetachedFile(
   recipient?: PublicKey,
   accessImagePasscode?: string,
   policy?: ImagePolicy,
+  message = '',
 ): Promise<{ file: Blob; keyPacket: Uint8Array; accessPacket?: Uint8Array }> {
+  if (typeof message !== 'string' || message.length > MAX_FILE_MESSAGE_LENGTH) throw new Error(`Keep the file message to ${MAX_FILE_MESSAGE_LENGTH} characters or fewer.`);
   if (!recipient && !passcode.trim()) throw new Error('Enter a passcode to protect the key image.');
   if (recipient && passcode) throw new Error('A saved public key uses its matching private key, not a shared image passcode.');
   if (accessImagePasscode !== undefined && (!recipient || !accessImagePasscode.trim())) throw new Error('A saved-key file access image needs a non-empty image passcode.');
@@ -84,7 +92,7 @@ export async function encryptDetachedFile(
   const raw = crypto.getRandomValues(new Uint8Array(32));
   try {
     const key = await importKey(raw, 'encrypt');
-    const record: FileKeyRecord = { format: 'veilvia-file-key', version: 1, id: hex(header.subarray(8, 24)), key: hex(raw) };
+    const record: FileKeyRecord = { format: 'veilvia-file-key', version: 1, id: hex(header.subarray(8, 24)), key: hex(raw), ...(message ? { message } : {}) };
     // Image expiry must not expire the private-key recovery envelope embedded in the file.
     const keyPacket = await sealPayload({ kind: 'text', text: JSON.stringify(record) }, passcode, MODE_CODEART, undefined, 0, 0, '', 0, recipient ? [recipient] : [], false, undefined, 'public', recipient ? undefined : policy);
     const accessPacket = accessImagePasscode === undefined ? undefined : await sealPayload({
@@ -127,8 +135,8 @@ export async function decryptDetachedFile(
   passcode: string,
   progress: (done: number, total: number) => void = () => {},
   identities: Identity[] = [],
-): Promise<{ file: Blob; name: string }> {
-  if (file.size < HEADER_SIZE + TAG_SIZE || (keyPacket && keyPacket.length > MAX_KEY_PACKET)) throw damaged();
+): Promise<{ file: Blob; name: string; message?: string }> {
+  if (file.size < HEADER_SIZE + TAG_SIZE || (keyPacket && keyPacket.length > MAX_FILE_KEY_PACKET)) throw damaged();
   let header = new Uint8Array(await file.slice(0, HEADER_SIZE).arrayBuffer());
   const savedKey = header[7] === 0x32;
   const usingAccessImage = savedKey && keyPacket !== null && !identities.length;
@@ -137,7 +145,7 @@ export async function decryptDetachedFile(
     const lengthBytes = await file.slice(HEADER_SIZE, HEADER_SIZE + 4).arrayBuffer();
     if (lengthBytes.byteLength !== 4) throw damaged();
     const length = new DataView(lengthBytes).getUint32(0);
-    if (!length || length > MAX_KEY_PACKET || file.size < HEADER_SIZE + 4 + length + TAG_SIZE) throw damaged();
+    if (!length || length > MAX_FILE_KEY_PACKET || file.size < HEADER_SIZE + 4 + length + TAG_SIZE) throw damaged();
     header = new Uint8Array(await file.slice(0, HEADER_SIZE + 4 + length).arrayBuffer());
     if (usingAccessImage) {
       if (!passcode.trim()) throw new Error('Enter the file access image passcode.');
@@ -197,7 +205,7 @@ export async function decryptDetachedFile(
       bytes.fill(0);
       progress(Math.min((i + 1) * CHUNK_SIZE, size), size);
     }
-    return { name, file: new Blob(parts, { type: 'application/octet-stream' }) };
+    return { name, file: new Blob(parts, { type: 'application/octet-stream' }), ...(record.message ? { message: record.message } : {}) };
   } catch (e) {
     parts.length = 0;
     throw e;
