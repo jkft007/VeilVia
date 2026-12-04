@@ -9,6 +9,7 @@ import { poofCanvas } from './poof';
 import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
 import { findPhoto, hidePhoto } from './photo';
+import { initFileDrop } from './filetransfer';
 
 let budget: ImageBudget;
 function imageBudget() {
@@ -54,7 +55,7 @@ export class ImagePointSender {
     host.innerHTML = `<label>Image lock <select data-method><option value="typed">Typed passcode</option><option value="points">Ordered image points</option></select></label>
       <label data-carrier-row>Key image style <select data-carrier><option value="codeart">Generated code art</option><option value="picture">Choose or generate a picture</option></select></label>
       <div data-editor hidden>
-        <label>Picture to hold the secret/key <input data-cover type="file" accept="image/*,.heic,.heif" /></label>
+        <div data-cover-drop><label>Picture to hold the secret/key <input data-cover type="file" accept="image/*,.heic,.heif" /></label></div>
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
@@ -70,6 +71,7 @@ export class ImagePointSender {
     this.pickerHost = host.querySelector('[data-picker]')!;
     this.accepted = host.querySelector('[data-risk]')!;
     this.file = host.querySelector('[data-cover]')!;
+    initFileDrop(this.file, host.querySelector('[data-cover-drop]')!);
     this.notice = host.querySelector('[data-notice]')!;
     this.picker = new PointPicker(this.pickerHost, () => this.changed());
     if (force) { this.method.value = 'points'; this.method.parentElement!.hidden = true; }

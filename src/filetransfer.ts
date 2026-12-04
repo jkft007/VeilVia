@@ -47,6 +47,97 @@ export function fileFromClipboardData(data: DataTransfer | null): File | null {
   return files[0] ?? null;
 }
 
+export function filesForInput(files: readonly File[], input: Pick<HTMLInputElement, 'accept' | 'multiple'>): File[] {
+  if (!files.length) throw new Error('Drop actual files here, not folders, filenames or links.');
+  if (!input.multiple && files.length > 1) throw new Error('Drop one file at a time here.');
+  const accepted = input.accept.toLowerCase().split(',').map((type) => type.trim()).filter(Boolean);
+  for (const file of files) {
+    const name = file.name.toLowerCase(), mime = file.type.toLowerCase();
+    const matches = !accepted.length || accepted.some((type) => {
+      if (type === '*/*' || mime === type) return true;
+      if (type.startsWith('.')) return name.endsWith(type);
+      if (type.endsWith('/*') && mime.startsWith(type.slice(0, -1))) return true;
+      if (mime && mime !== 'application/octet-stream') return false;
+      return type === 'image/*' && /\.(?:avif|bmp|gif|heic|heif|ico|jfif|jpe?g|png|svg|tiff?|webp)$/.test(name) ||
+        type === 'text/plain' && /\.(?:txt|text|log)$/.test(name);
+    });
+    if (!matches) throw new Error(`"${file.name}" is not a supported file for this area. Choose ${input.accept}.`);
+  }
+  return [...files];
+}
+
+export function initFileDrop(input: HTMLInputElement, zone: HTMLElement): void {
+  if (input.dataset.fileDropReady) return;
+  input.dataset.fileDropReady = 'true';
+  zone.classList.add('file-drop');
+  const hint = document.createElement('p');
+  hint.className = 'hint file-drop-hint';
+  hint.textContent = `You can also drag and drop ${input.multiple ? 'files' : 'a file'} here.`;
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.setAttribute('role', 'status');
+  note.hidden = true;
+  zone.append(hint, note);
+  let depth = 0;
+  const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  const locked = () => input.matches(':disabled') || !!input.closest('[aria-busy="true"]');
+  const reset = () => { depth = 0; zone.classList.remove('over'); };
+  const feedback = (message: string, error = false) => {
+    note.textContent = message;
+    note.classList.toggle('error', error);
+    note.hidden = false;
+  };
+  input.addEventListener('change', () => { note.hidden = true; });
+  zone.addEventListener('dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    depth++;
+    zone.classList.toggle('over', !locked());
+  });
+  zone.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault(); event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = locked() ? 'none' : 'copy';
+    zone.classList.toggle('over', !locked());
+  });
+  zone.addEventListener('dragleave', () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) reset();
+  });
+  zone.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault(); event.stopPropagation(); reset();
+    if (locked()) return feedback('Wait for the current operation before dropping another file.', true);
+    try {
+      const data = event.dataTransfer!;
+      if (Array.from(data.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) throw new Error('Drop files, not folders.');
+      const files = filesForInput(Array.from(data.files), input);
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      feedback(files.length === 1 ? `Dropped ${files[0].name}.` : `Dropped ${files.length} files.`);
+    } catch (error) {
+      feedback(error instanceof Error ? error.message : String(error), true);
+    }
+  });
+  document.addEventListener('dragend', reset);
+}
+
+export function initFileDrops(): void {
+  for (const zone of document.querySelectorAll<HTMLElement>('[data-file-drop]')) {
+    const input = document.getElementById(zone.dataset.fileDrop!);
+    if (input instanceof HTMLInputElement && input.type === 'file') initFileDrop(input, zone);
+  }
+  // An unhandled file drop must not navigate away and discard local work.
+  for (const type of ['dragover', 'drop']) document.addEventListener(type, (event) => {
+    const drag = event as DragEvent;
+    if (!Array.from(drag.dataTransfer?.types ?? []).includes('Files')) return;
+    drag.preventDefault();
+    if (drag.dataTransfer) drag.dataTransfer.dropEffect = 'none';
+  });
+}
+
 /** Attachment bytes are not exposed by every mail app; text, links and filenames are never treated as files. */
 export function initFilePaste(inputId: string, zoneId: string, buttonId: string, status: (text: string, error?: boolean) => void): void {
   const input = document.getElementById(inputId) as HTMLInputElement;

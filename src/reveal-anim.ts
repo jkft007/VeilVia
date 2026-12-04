@@ -146,11 +146,13 @@ export function playReveal(o: RevealOptions): RevealHandle {
   const RA_LT = Math.min(1900, Math.max(900, 7000 / Math.max(1, lineYs.length))); // the formation's pass along one line (a stately pace)
   const RA_GAP = RA_LT + 60; // one pass at a time
   const IMG_FX: RevealStyle[] = ['dissolve', 'sandfall', 'blackhole', 'hammersmash', 'shatter', 'burnaway', 'shredder', 'melt', 'rainwash', 'acidrain', 'icemelt', 'shaken', 'footsmash']; // the styles that destroy the scanned image
+  const CHRISTMAS_FX: RevealStyle[] = ['snowfall', 'giftwrap', 'christmastree', 'sleigh'];
   const FX_DUR = 2200; // how long the destruction takes
   const STEAM = 900; // how long a letter takes to drift up from the chimney to its place
   const T_INTRO = style === 'matrix' ? T_SCAN + T_RAIN : ['curtain', 'moon', 'swarm', 'bubbles', 'ufo', 'spotlight', 'jackpot', 'ink', 'safe', 'train', 'oldtype', 'printer', 'ticker', 'radar', 'parade', 'asteroids', 'hearts', 'flowers', 'bomb', 'wizard', 'minions', 'snowglobe', 'rocket', 'lightning', 'helicopters', 'banner', 'balloons', 'quill', 'dominoes', 'treasure', 'paperplanes', 'ghosts', 'seance', 'poltergeist', 'haunted', 'dragon', 'panther', 'roadrunner', 'genie', 'fartgun', 'arrows', 'tiles', 'witches', 'redarrows', 'pirate', 'fogwriter', 'whale', 'submarine', 'bomber', 'kraken', 'thor', 'spiders', 'hatdance', 'lasers', 'earthquake', 'volcano', 'emoji', 'sharks', 'broomball', 'zombies', 'builder', 'oddbods', ...IMG_FX].includes(style) ? 600 : style === 'film' ? 1400 : style === 'can' || style === 'flag' || style === 'plane' ? 800 : 1000;
   const T_RES =
-    style === 'iris' ? 1300
+    CHRISTMAS_FX.includes(style) ? 4600
+    : style === 'iris' ? 1300
     : style === 'fireworks' ? Math.max(T_RESOLVE, 2200)
     : style === 'curtain' ? 1700
     : style === 'flag' ? 1400
@@ -7414,7 +7416,114 @@ export function playReveal(o: RevealOptions): RevealHandle {
     fadeToFinal(r);
   };
 
+  const christmasSnow = CHRISTMAS_FX.includes(style) ? Array.from({ length: 75 }, () => ({ x: rnd(), y: rnd(), size: 0.7 + rnd() * 2, speed: 0.5 + rnd() })) : [];
+  const drawChristmas = (r: number, t: number) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, style === 'giftwrap' ? '#351322' : '#081a35');
+    sky.addColorStop(1, '#17404a');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    for (const flake of christmasSnow) {
+      ctx.fillStyle = 'rgba(238,248,255,.8)';
+      circ((flake.x * W + Math.sin(t / 1000 + flake.y * 10) * 12 + W) % W,
+        (flake.y * H + t * 0.035 * flake.speed) % (H + 10) - 5, flake.size);
+    }
+    ctx.fillStyle = '#d9eeee';
+    ctx.beginPath(); ctx.moveTo(0, H);
+    ctx.quadraticCurveTo(W * 0.25, H - 35, W * 0.55, H - 15);
+    ctx.quadraticCurveTo(W * 0.8, H - 30, W, H - 12);
+    ctx.lineTo(W, H); ctx.fill();
+
+    if (style === 'christmastree') {
+      const treeH = Math.min(H * 0.8, W * 0.8), base = H - 18;
+      ctx.save(); ctx.translate(W / 2, base); ctx.scale(1, ease((r + 500) / 1100));
+      ctx.fillStyle = '#69432c'; ctx.fillRect(-8, -treeH * 0.2, 16, treeH * 0.2);
+      for (let layer = 0; layer < 3; layer++) {
+        const y = -treeH + layer * treeH * 0.23, half = treeH * (0.25 + layer * 0.12);
+        ctx.fillStyle = ['#23865c', '#18764d', '#106740'][layer];
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(half, y + treeH * 0.48); ctx.lineTo(-half, y + treeH * 0.48); ctx.fill();
+      }
+      for (let i = 0; i < 30; i++) {
+        const level = (i + 1) / 31, x = Math.sin(i * 2.4) * treeH * 0.4 * level, y = -treeH * (1 - level * 0.85);
+        ctx.fillStyle = ['#ffcc67', '#ed6578', '#edfaff'][i % 3];
+        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 4 + 3 * Math.sin(t / 700 + i);
+        circ(x, y, 2.5);
+      }
+      ctx.shadowBlur = 12; ctx.shadowColor = '#ffdb79'; ctx.fillStyle = '#ffe397';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = i * Math.PI / 5 - Math.PI / 2, radius = i % 2 ? 5 : 12;
+        const x = Math.cos(a) * radius, y = -treeH + Math.sin(a) * radius;
+        if (!i) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    } else if (style === 'giftwrap') {
+      const opening = ease((r - 250) / 1300), bw = W * 0.72, bh = H * 0.58;
+      for (const side of [-1, 1]) {
+        ctx.save(); ctx.translate(W / 2 + side * opening * W * 0.72, H / 2 + opening * H * 0.22);
+        ctx.rotate(side * opening * 0.55);
+        const x = side < 0 ? -bw / 2 : 0;
+        ctx.fillStyle = side < 0 ? '#b82645' : '#ce3550'; ctx.fillRect(x, -bh / 2, bw / 2, bh);
+        ctx.strokeStyle = '#efb958'; ctx.lineWidth = 3; ctx.strokeRect(x, -bh / 2, bw / 2, bh);
+        ctx.fillStyle = '#efc56b'; ctx.fillRect(x, -6, bw / 2, 12);
+        ctx.fillRect(side < 0 ? -7 : 0, -bh / 2, 7, bh);
+        ctx.strokeStyle = '#ffe3a0'; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.ellipse(side * 17, -bh / 2 - 7, 18, 9, side * 0.4, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    } else if (style === 'sleigh') {
+      ctx.fillStyle = '#fff1be'; circ(W * 0.82, H * 0.2, Math.min(24, H * 0.1));
+      const flight = clamp01(r / (T_RES - 900)), x = -250 + flight * (W + 500), y = H * 0.23 + Math.sin(t / 550) * 6;
+      const s = Math.min(1, W / 560, H / 270);
+      ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+      ctx.fillStyle = '#bd2542'; ctx.fillRect(-45, -8, 62, 24);
+      ctx.beginPath(); ctx.arc(14, -3, 18, 0, Math.PI); ctx.fill();
+      ctx.strokeStyle = '#efc56b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-53, 24); ctx.quadraticCurveTo(35, 38, 41, 12); ctx.stroke();
+      ctx.fillStyle = '#e64052'; circ(-8, -18, 13);
+      ctx.fillStyle = '#f3d0b1'; circ(-5, -35, 9);
+      ctx.fillStyle = '#fff4df'; ctx.beginPath(); ctx.moveTo(-14, -32); ctx.lineTo(4, -32); ctx.lineTo(-3, -17); ctx.fill();
+      ctx.fillStyle = '#e64052'; ctx.beginPath(); ctx.moveTo(-15, -41); ctx.lineTo(1, -60); ctx.lineTo(9, -41); ctx.fill();
+      ctx.fillStyle = '#fff4df'; circ(1, -60, 4);
+      ctx.strokeStyle = '#d5b66b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(20, -5); ctx.quadraticCurveTo(90, 12, 150, -15); ctx.stroke();
+      for (let deer = 0; deer < 2; deer++) {
+        ctx.save(); ctx.translate(75 + deer * 65, -12);
+        ctx.fillStyle = '#bc8e61'; ctx.beginPath(); ctx.ellipse(0, 0, 19, 9, 0, 0, Math.PI * 2); ctx.fill();
+        circ(20, -12, 7);
+        ctx.strokeStyle = '#bc8e61'; ctx.lineWidth = 3;
+        for (const leg of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(leg * 11, 5); ctx.lineTo(leg * 15 + Math.sin(t / 160 + deer) * 5, 20); ctx.stroke();
+        }
+        ctx.beginPath(); ctx.moveTo(20, -17); ctx.lineTo(18, -30); ctx.moveTo(18, -25); ctx.lineTo(12, -30); ctx.moveTo(18, -24); ctx.lineTo(25, -29); ctx.stroke();
+        ctx.fillStyle = '#f15e64'; circ(27, -13, 2.5);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha = ease((r - 450) / 900) * 0.6;
+    ctx.fillStyle = `rgb(${BG})`; ctx.fillRect(pad / 2, top - 12, W - pad, shown.length * lh + 18);
+    ctx.globalAlpha = 1; ctx.font = `${fs}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    visible.forEach((c, i) => {
+      const order = i / Math.max(1, visible.length - 1);
+      const start = style === 'sleigh' ? (c.x + 250) / (W + 500) * (T_RES - 900) + 150
+        : style === 'giftwrap' ? 850 + order * 900 : style === 'christmastree' ? 500 + order * 2400 : order * (T_RES - 1200);
+      if (r < start) return;
+      const p = ease((r - start) / 750);
+      const originX = style === 'christmastree' ? W / 2 + Math.sin(i * 2.4) * W * 0.18 : c.x;
+      const originY = style === 'christmastree' ? H * 0.65 : style === 'giftwrap' ? c.y : style === 'sleigh' ? H * 0.24 : -20;
+      const x = originX + (c.x - originX) * p, y = originY + (c.y - originY) * p;
+      if (style === 'sleigh' && p < 0.8) {
+        ctx.fillStyle = i % 2 ? '#c92d4b' : '#279469'; ctx.fillRect(x - 2, y - 14, 12, 12);
+        ctx.fillStyle = '#f8d475'; ctx.fillRect(x + 3, y - 14, 2, 12);
+      }
+      textLit(c, '#fff5db', '#efbe69', 6, x, y, p);
+    });
+    fadeToFinal(r);
+  };
+
   const special: Partial<Record<RevealStyle, (r: number, t: number) => void>> = {
+    snowfall: drawChristmas,
+    giftwrap: drawChristmas,
+    christmastree: drawChristmas,
+    sleigh: drawChristmas,
     minions: drawMinions,
     snowglobe: drawSnowglobe,
     rocket: drawRocket,

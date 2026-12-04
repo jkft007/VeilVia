@@ -48,7 +48,7 @@
         <div id="text-row">
           <label for="secret">Secret text</label>
           <textarea id="secret" rows="5" placeholder="Anything: a password, a phrase, a note…" spellcheck="false"></textarea>
-          <div class="row ocr-row advanced-only">
+          <div class="row ocr-row advanced-only" data-file-drop="ocr-file">
             <span class="hint">Or read the text from a picture:</span>
             <button id="btn-ocr-cam" class="ghost small" type="button">Use camera</button>
             <label class="btn-like" for="ocr-file">Choose image</label>
@@ -68,7 +68,7 @@
           <div id="ocr-status" class="status" role="status"></div>
         </div>
 
-        <div id="file-row" hidden>
+        <div id="file-row" data-file-drop="secret-file" hidden>
           <label for="secret-file" id="secret-file-label">File to hide</label>
           <input id="secret-file" type="file" />
           <div class="row">
@@ -147,7 +147,7 @@
           </select>
         </div>
 
-        <div id="cover-row" hidden>
+        <div id="cover-row" data-file-drop="cover-file" hidden>
           <label for="cover-file">Cover photo <span class="hint">(optional; JPEG, PNG or iPhone HEIC; a generated one is used if empty)</span></label>
           <input id="cover-file" type="file" accept="image/*,.heic,.heif" />
           <div class="row">
@@ -194,8 +194,9 @@
           <div id="secret-image-policy"></div>
           <div class="opt-grid">
             <div title="Stored inside the encrypted image. The recipient sees it unless they pick another.">
-              <label for="anim-pick">Reveal animation</label>
+              <label for="anim-pick">Reveal theme or effect</label>
               <select id="anim-pick"></select>
+              <p class="hint">Choose a theme for a random matching effect, or pick an individual effect from a group. The choice is kept inside the encrypted image.</p>
             </div>
             <div title="How long the recipient's screen shows the secret before clearing it. They can shorten this but not extend it.">
               <label for="read-time">Reading time</label>
@@ -254,7 +255,7 @@
       </section>
 
       <section id="panel-reveal" class="card" role="tabpanel" hidden>
-        <div id="drop" tabindex="0">
+        <div id="drop" data-file-drop="file-in" tabindex="0">
           <div id="tray"></div>
           <p id="drop-text"><b>Paste an image here</b> (Ctrl/Cmd+V), drop files, or <label class="link" for="file-in">choose some</label>. A split secret needs all its images.</p>
           <div class="row center">
@@ -292,7 +293,7 @@
             <option value="300">Self-destruct after 5 min</option>
           </select>
           <span id="read-lock-note" class="hint" hidden>Locked by sender</span>
-          <select id="anim-style" aria-label="Reveal animation">
+          <select id="anim-style" aria-label="Reveal theme or effect">
             <option value="auto" selected>Animation: Auto (sender's choice, else random)</option>
             <option value="matrix">Matrix rain</option>
             <option value="scramble">Scramble</option>
@@ -379,6 +380,10 @@
             <option value="footsmash">Giant foot stamps on the image</option>
             <option value="builder">Builder and his truck build the message</option>
             <option value="oddbods">Odd blobby buddies bounce the message into place</option>
+            <option value="snowfall">Christmas snowfall</option>
+            <option value="giftwrap">Unwrap a Christmas present</option>
+            <option value="christmastree">Christmas tree lights</option>
+            <option value="sleigh">Santa's sleigh delivers the message</option>
           </select>
         </div>
         <div id="reveal-status" class="status" role="status"></div>
@@ -396,7 +401,7 @@
         <p id="read-empty" class="hint">No message is open. Reveal an image to read it here.</p>
         <div id="read-animation" hidden>
           <div class="row">
-            <select id="read-anim-style" aria-label="Reveal animation"></select>
+            <select id="read-anim-style" aria-label="Reveal theme or effect"></select>
             <button id="btn-read-reveal" type="button" class="primary">Reveal again</button>
             <label class="check"><input id="chk-read-motion" type="checkbox" /> Skip animation</label>
           </div>
@@ -442,10 +447,12 @@
         <div id="file-panel-encrypt" role="tabpanel" aria-labelledby="file-tab-encrypt">
         <h2>Encrypt a file</h2>
         <p>Keep the encrypted file separate from its key image. Any file type works, without the image capacity or 8 MB secret limit. Everything happens locally; large files still need enough browser memory.</p>
+        <div data-file-drop="encrypt-file">
         <label for="encrypt-file">File to encrypt</label>
         <input id="encrypt-file" type="file" />
         <div id="encrypt-file-paste" class="file-paste" tabindex="0" aria-label="Paste file to encrypt">
           Paste an actual file here (Ctrl/Cmd+V), or <button id="btn-paste-encrypt-file" class="ghost small" type="button">Paste file from clipboard</button>
+        </div>
         </div>
         <p class="hint">Email attachment pasting depends on your email app exposing file bytes. If it only copies a name or link, download the attachment and choose it instead. Clipboard buttons may supply a generic filename; direct file pastes preserve the name when available.</p>
         <label for="file-encrypt-key">Encryption key</label>
@@ -501,7 +508,7 @@
           <option value="file">Choose or paste an encrypted file</option>
           <option value="base64">Paste Base64 encrypted file data</option>
         </select>
-        <div id="encrypted-file-input-row">
+        <div id="encrypted-file-input-row" data-file-drop="decrypt-file">
           <label for="decrypt-file">Encrypted file (.vvfile)</label>
           <input id="decrypt-file" type="file" accept=".vvfile,application/octet-stream" />
           <div id="decrypt-file-paste" class="file-paste" tabindex="0" aria-label="Paste encrypted file">
@@ -515,7 +522,7 @@
         </div>
         <label for="file-decrypt-key">Decryption key</label>
         <select id="file-decrypt-key"><option value="">Use a file key/access image</option></select>
-        <div id="file-received-image-row">
+        <div id="file-received-image-row" data-file-drop="decrypt-key-image">
         <label for="decrypt-key-image">Key image (original PNG)</label>
         <input id="decrypt-key-image" type="file" accept="image/png,.png" />
         <div id="decrypt-key-paste" class="file-paste" tabindex="0" aria-label="Paste received key image">
@@ -616,10 +623,12 @@
           </details>
           <details class="more" id="key-image-import">
             <summary>Import a key from an image</summary>
+            <div data-file-drop="key-image-file">
             <label for="key-image-file">Passcode-protected key PNG</label>
             <input id="key-image-file" type="file" accept="image/png,.png" />
             <div id="key-image-paste" class="file-paste" tabindex="0" aria-label="Paste key image to import">
               Paste the key PNG here (Ctrl/Cmd+V), or <button id="btn-paste-key-image" class="ghost small" type="button">Paste key image</button>
+            </div>
             </div>
             <div id="key-import-image-access" hidden></div>
             <div id="key-import-typed-code">
@@ -658,7 +667,7 @@
           <button id="sign-contact-add" class="ghost small" type="button">Save signing contact</button>
         </details>
 
-        <details class="more">
+        <details class="more" data-file-drop="key-import-file">
           <summary>Restore a key from a backup</summary>
           <input id="key-import-file" type="file" accept=".json,application/json,text/plain" />
           <textarea id="key-import" rows="3" placeholder="…or paste the backup text here" spellcheck="false"></textarea>
@@ -683,7 +692,7 @@
         <div id="saved-list"></div>
         <h3>Import and export</h3>
         <p class="hint">An export is a JSON file with the encrypted images and their names. Use it as a backup or to move them to another device; importing skips any already saved here.</p>
-        <div class="row">
+        <div class="row" data-file-drop="saved-import-file">
           <button id="saved-export" class="ghost" type="button" disabled>Export all</button>
           <label class="btn-like" for="saved-import-file">Import…</label>
           <input id="saved-import-file" type="file" accept=".json,application/json" hidden />
@@ -726,7 +735,7 @@
           <li>Pick the <b>Packaging</b>: code art (works almost everywhere), microdot (tiny colour stamp, exact original PNG only), QR code (opens this site when scanned), fake QR code (scans as a decoy) or hidden in a photo (JPEG-safe or lossless). You can choose your own cover photo.</li>
           <li>To authenticate yourself, make an <b>Ed25519 signing key</b> once in <b>My keys</b>, back it up and share its public half. Under <b>Sign as a sender</b>, select that key and enter its passphrase for this creation. The signing passphrase stays with you. Recipients must check your signing fingerprint through a trusted channel.</li>
           <li>To keep what you send or receive, tick <b>Also keep the created image in Saved secrets</b>, or press <b>Save to Saved secrets</b> on the Reveal tab. The <b>Saved secrets</b> tab lists them, opens one on the Reveal tab again, and exports or imports them as a JSON file. Only the encrypted images are kept, never passphrases or revealed contents.</li>
-          <li>Optionally open <b>More options</b>: a reveal animation (one of 85), a reading time (which you can lock so the recipient cannot change it), an expiry from 1 minute to 30 days, a recipient passcode, and image access limits (3 failed attempts and 5 loads per browser-tab session by default). With the photo style you can also add up to 3 more messages to the same photo, each with its own passphrase. Or open <b>Send to a public key instead</b> to lock it to someone's public key, so no passphrase has to be shared (they make a key once under <b>My keys</b> and send you the public half).</li>
+          <li>Optionally open <b>More options</b>: a reveal theme (a random matching effect, including Christmas &amp; winter) or an individual effect grouped by theme, a reading time (which you can lock so the recipient cannot change it), an expiry from 1 minute to 30 days, a recipient passcode, and image access limits (3 failed attempts and 5 loads per browser-tab session by default). With the photo style you can also add up to 3 more messages to the same photo, each with its own passphrase. Or open <b>Send to a public key instead</b> to lock it to someone's public key, so no passphrase has to be shared (they make a key once under <b>My keys</b> and send you the public half).</li>
           <li>Press <b>Create image</b>, then <b>Copy message</b> (the image, a link to this site and, for code art and QR, a direct link to the secret) and paste it into an email or chat, or download the image. Give the passphrase to your recipient by a different route.</li>
         </ol>
         <p><b>Receiving</b></p>
@@ -736,7 +745,7 @@
           <li>Type the passphrase (or the passcode) and press <b>Reveal</b>. If the secret was sent to <i>your public key</i>, the box changes to <b>Your key's passphrase</b>: type the passphrase you chose when you made your key (not a shared secret). Your key has to be saved on this device, or restored first from its backup in the <b>My keys</b> tab. Successful reveals open a separate <b>Read message</b> tab inside the app, not a new browser tab. Watch the animation (or press Skip), read the secret, copy it or save the file. <b>Reveal another secret</b> returns to the image/passcode form; switching tabs does not reset the reading timer. It self-destructs after the reading time: when the time is up the revealed text goes up in a puff of smoke on screen and a vortex sucks it away, and the extracted text and any picture are swallowed with it. (Clear now clears at once.)</li>
         </ol>
 
-        <p class="hint">When animations are enabled, choose another style in <b>Read message</b> and press <b>Reveal again</b> to replay it without unlocking again. You can also toggle <b>Skip animation</b> here. Replaying never restarts the self-destruct timer. These controls are unavailable if the sender chose <b>No nonsense</b> or the message has been cleared.</p>
+        <p class="hint">When animations are enabled, choose a theme or individual effect in <b>Read message</b> and press <b>Reveal again</b> to replay it without unlocking again. Themes choose a random matching effect each time. Auto follows the sender's theme or effect; a manual choice overrides it. You can also toggle <b>Skip animation</b> here. Replaying never restarts the self-destruct timer. These controls are unavailable if the sender chose <b>No nonsense</b> or the message has been cleared.</p>
 
         <p><b>Public keys</b></p>
         <ol>

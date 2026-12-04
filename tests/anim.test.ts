@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
 import { crc32, FLAG_ANIM, MODE_CODEART, parsePacket } from '../src/packet';
 import { idToStyle, STYLES, styleToId } from '../src/reveal-anim';
-import { NO_ANIM } from '../src/reveal-styles';
+import { chooseRevealStyle, NO_ANIM, revealChoiceToId, THEMES } from '../src/reveal-styles';
 import { assemble, splitPacket } from '../src/split';
 
 describe('reveal animation stored with the image', () => {
@@ -31,8 +31,8 @@ describe('reveal animation stored with the image', () => {
     STYLES.forEach((s) => expect(idToStyle(styleToId(s))).toBe(s));
     expect(styleToId('matrix')).toBe(1); // ids are stored in images: never reorder
     expect(styleToId('wizard')).toBe(30);
-    expect(STYLES.slice(30)).toEqual(['minions', 'snowglobe', 'rocket', 'lightning', 'helicopters', 'banner', 'balloons', 'quill', 'dominoes', 'treasure', 'paperplanes', 'ghosts', 'seance', 'poltergeist', 'haunted', 'dragon', 'panther', 'roadrunner', 'genie', 'fartgun', 'arrows', 'tiles', 'witches', 'redarrows', 'pirate', 'fogwriter', 'whale', 'submarine', 'bomber', 'kraken', 'thor', 'spiders', 'hatdance', 'lasers', 'earthquake', 'volcano', 'emoji', 'sharks', 'broomball', 'zombies', 'dissolve', 'sandfall', 'blackhole', 'hammersmash', 'shatter', 'burnaway', 'shredder', 'melt', 'rainwash', 'acidrain', 'icemelt', 'shaken', 'footsmash', 'builder', 'oddbods']);
-    expect(STYLES.length).toBe(85);
+    expect(STYLES.slice(30, 85)).toEqual(['minions', 'snowglobe', 'rocket', 'lightning', 'helicopters', 'banner', 'balloons', 'quill', 'dominoes', 'treasure', 'paperplanes', 'ghosts', 'seance', 'poltergeist', 'haunted', 'dragon', 'panther', 'roadrunner', 'genie', 'fartgun', 'arrows', 'tiles', 'witches', 'redarrows', 'pirate', 'fogwriter', 'whale', 'submarine', 'bomber', 'kraken', 'thor', 'spiders', 'hatdance', 'lasers', 'earthquake', 'volcano', 'emoji', 'sharks', 'broomball', 'zombies', 'dissolve', 'sandfall', 'blackhole', 'hammersmash', 'shatter', 'burnaway', 'shredder', 'melt', 'rainwash', 'acidrain', 'icemelt', 'shaken', 'footsmash', 'builder', 'oddbods']);
+    expect(STYLES.slice(85)).toEqual(['snowfall', 'giftwrap', 'christmastree', 'sleigh']);
     expect(idToStyle(250)).toBeUndefined();
     expect(idToStyle(0)).toBeUndefined();
   });
@@ -62,6 +62,53 @@ describe('reveal animation stored with the image', () => {
     if (asm.state !== 'complete') return;
     const o = await openPayload(asm.packet, 'pw');
     expect(idToStyle(o.anim)).toBe('curtain');
+  });
+});
+
+describe('reveal themes', () => {
+  it('groups every effect exactly once without using effect or no-animation ids for themes', () => {
+    const grouped = THEMES.flatMap((theme) => theme.styles);
+    expect([...grouped].sort()).toEqual([...STYLES].sort());
+    expect(Object.fromEntries(THEMES.map((theme) => [theme.key, theme.id]))).toEqual({
+      christmas: 224, classic: 225, celebration: 226, magic: 227, spooky: 228,
+      travel: 229, nature: 230, playful: 231, action: 232,
+    });
+    expect(new Set(THEMES.map((theme) => theme.id)).size).toBe(THEMES.length);
+    expect(THEMES.every((theme) => theme.styles.length && theme.id > STYLES.length && theme.id < NO_ANIM)).toBe(true);
+  });
+
+  it('stores the theme, not a preselected effect, in encrypted text and file payloads', async () => {
+    const theme = THEMES.find((entry) => entry.key === 'christmas')!;
+    const id = revealChoiceToId('theme:christmas');
+    for (const payload of [{ kind: 'text', text: 'Merry Christmas' } as const, { kind: 'file', name: 'gift.bin', data: new Uint8Array([0, 17, 255]) } as const]) {
+      const restored = await openPayload(await sealPayload(payload, 'theme pass', MODE_CODEART, undefined, id), 'theme pass');
+      expect(restored).toMatchObject({ ...payload, anim: theme.id });
+      expect(chooseRevealStyle('auto', restored.anim, () => 0)).toBe(theme.styles[0]);
+      expect(chooseRevealStyle('auto', restored.anim, () => 0.99999)).toBe(theme.styles.at(-1));
+    }
+  });
+
+  it('allows recipient theme and individual overrides, and chooses again for a theme on replay', () => {
+    const christmas = THEMES.find((theme) => theme.key === 'christmas')!;
+    const spooky = THEMES.find((theme) => theme.key === 'spooky')!;
+    expect(chooseRevealStyle('theme:spooky', christmas.id, () => 0)).toBe(spooky.styles[0]);
+    expect(chooseRevealStyle('giftwrap', spooky.id, () => 0)).toBe('giftwrap');
+    expect(chooseRevealStyle('theme:christmas', styleToId('matrix'), () => 0)).toBe(christmas.styles[0]);
+    expect(chooseRevealStyle('theme:christmas', styleToId('matrix'), () => 0.99999)).toBe(christmas.styles.at(-1));
+    for (const theme of THEMES) for (let i = 0; i < theme.styles.length; i++) {
+      expect(chooseRevealStyle(`theme:${theme.key}`, undefined, () => (i + 0.5) / theme.styles.length)).toBe(theme.styles[i]);
+    }
+  });
+
+  it('preserves individual choices and falls back safely for old or unknown choices', () => {
+    expect(revealChoiceToId('fireworks')).toBe(styleToId('fireworks'));
+    expect(revealChoiceToId('auto')).toBe(0);
+    expect(revealChoiceToId('theme:future')).toBe(0);
+    expect(chooseRevealStyle('auto', styleToId('moon'))).toBe('moon');
+    expect(chooseRevealStyle('theme:future', styleToId('moon'))).toBe('moon');
+    expect(chooseRevealStyle('auto', 250)).toBeUndefined();
+    expect(chooseRevealStyle('auto')).toBeUndefined();
+    expect(chooseRevealStyle('auto', NO_ANIM)).toBeUndefined();
   });
 });
 

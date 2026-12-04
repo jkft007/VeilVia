@@ -72,7 +72,7 @@ function decodeFile(plain: Uint8Array): Payload {
 
 /** A decrypted payload plus the optional settings the sender stored with it. */
 export type Opened = Payload & {
-  anim?: number; // reveal animation (1-based id)
+  anim?: number; // reveal effect id, reserved theme id, or NO_ANIM
   expires?: number; // Unix seconds after which the reveal step refuses to show it
   readSecs?: number; // how long the revealed secret stays on screen (NEVER_CLEAR = until cleared by hand)
   readLocked?: boolean; // whether the recipient may change the reading time

@@ -12,7 +12,7 @@ import { assemble, splitPacket } from './split';
 import { extract } from './stego';
 import { blobToRgba, compressSecretImage, copyImage, copyMessage, download, generateCover, rgbaToCanvas } from './imageio';
 import { decodeImageSheet } from './imagesheet';
-import { idToStyle, NO_ANIM, styleToId, STYLES } from './reveal-styles';
+import { chooseRevealStyle, NO_ANIM, revealChoiceToId, THEMES } from './reveal-styles';
 import type { RevealHandle } from './reveal-anim';
 import { startScanner, type Scanner } from './camera';
 import { startPreview, type Preview } from './capture';
@@ -31,6 +31,7 @@ import { photoPassFor } from './pubkey';
 import { initVaultUi, saveImages } from './vaultui';
 import { fileTabFromHash, fileTabHash, initFilesUi, showFileTab } from './filesui';
 import { initKeyImagesUi, inspectReceivedKeyImage } from './keyimagesui';
+import { initFileDrops } from './filetransfer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches || $<HTMLInputElement>('chk-motion').checked;
@@ -160,16 +161,22 @@ for (const ev of ['change', 'input']) {
   });
 }
 
-// The sender's animation list mirrors the reveal list; "auto" there means the recipient's browser picks one.
+// All three menus offer themes first, then individual effects grouped by the same themes.
 {
-  const dst = $<HTMLSelectElement>('anim-pick');
-  const auto = document.createElement('option');
-  auto.value = 'auto';
-  auto.textContent = 'Random';
-  dst.append(auto);
-  for (const o of $<HTMLSelectElement>('anim-style').options) {
-    if (o.value !== 'auto') dst.append(new Option(o.textContent ?? o.value, o.value));
-    $('read-anim-style').append(new Option(o.textContent ?? o.value, o.value));
+  const labels = new Map(Array.from($<HTMLSelectElement>('anim-style').options, (option) => [option.value, option.textContent ?? option.value]));
+  for (const id of ['anim-pick', 'anim-style', 'read-anim-style']) {
+    const select = $<HTMLSelectElement>(id);
+    select.replaceChildren(new Option(id === 'anim-pick' ? 'Random (all themes)' : 'Auto (sender\'s choice, otherwise random)', 'auto'));
+    const themes = document.createElement('optgroup');
+    themes.label = 'Themes - random matching effect';
+    for (const theme of THEMES) themes.append(new Option(`Theme: ${theme.label}`, `theme:${theme.key}`));
+    select.append(themes);
+    for (const theme of THEMES) {
+      const effects = document.createElement('optgroup');
+      effects.label = `${theme.label} - individual effects`;
+      for (const style of theme.styles) effects.append(new Option(labels.get(style) ?? style, style));
+      select.append(effects);
+    }
   }
 }
 for (const [from, to] of [['anim-style', 'read-anim-style'], ['read-anim-style', 'anim-style']]) {
@@ -615,14 +622,14 @@ $('btn-create').onclick = async () => {
     const mode = currentMode();
     const kind = simple ? 'dct' : photoKind();
     const packetMode = { points: MODE_STEGO, codeart: MODE_CODEART, qr: MODE_QR, fakeqr: MODE_FAKEQR, microdot: MODE_MICRODOT, photo: kind === 'dct' ? MODE_DCT : MODE_STEGO }[mode];
-    const chosen = !simple && STYLES.find((s) => s === $<HTMLSelectElement>('anim-pick').value);
+    const chosen = simple ? 0 : revealChoiceToId($<HTMLSelectElement>('anim-pick').value);
     const readTime = simple ? 60 : Number($<HTMLSelectElement>('read-time').value); // the 60 s default is not stored
     const readLocked = simple || $<HTMLInputElement>('chk-lock-read-time').checked;
     const readSecs = readTime === 60 && !readLocked ? 0 : readTime;
     const ttl = simple ? 0 : Number($<HTMLSelectElement>('expiry').value); // seconds, 0 = never
     const expiresAt = ttl > 0 ? Math.floor(Date.now() / 1000) + ttl : 0;
     const imagePolicy = simple ? { attempts: 3, loads: 5, expires: 0 } : secretImagePolicy.read(expiresAt);
-    const anim = !simple && $<HTMLInputElement>('chk-nonsense').checked ? NO_ANIM : chosen ? styleToId(chosen) : 0;
+    const anim = !simple && $<HTMLInputElement>('chk-nonsense').checked ? NO_ANIM : chosen;
     // A photo for public keys holds one message per way in (each recipient, and the passphrase if there is one), each placed
     // by a key the recipient can work out for themselves.
     let photoLead: PhotoMessage[] | undefined;
@@ -970,18 +977,6 @@ $<HTMLInputElement>('file-in').onchange = (e) => {
   input.value = ''; // allows choosing the same file again
   if (files.length) loadBlobs(files);
 };
-const drop = $('drop');
-drop.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  drop.classList.add('over');
-});
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
-  e.preventDefault();
-  drop.classList.remove('over');
-  const files = [...(e.dataTransfer?.files ?? [])];
-  if (files.length) loadBlobs(files);
-});
 
 let pendingFile: { name: string; data: Uint8Array } | null = null;
 
@@ -1314,7 +1309,7 @@ $('btn-reveal').onclick = async () => {
         if (revealToken !== vanishToken) return;
         // A manual choice wins; Auto uses the sender's choice, or picks at random.
         const pick = $<HTMLSelectElement>('anim-style').value;
-        const style = STYLES.find((s) => s === pick) ?? idToStyle(payload.anim);
+        const style = chooseRevealStyle(pick, payload.anim);
         handle = anim.playReveal({ canvas: $<HTMLCanvasElement>('stage'), source, text, mode, reduceMotion: reducedMotion(), style });
         await handle.done;
       };
@@ -1525,6 +1520,7 @@ syncTabLine();
 initKeyImagesUi({ refreshKeys, showKeys: () => showTab('keys') });
 initFilesUi(siteBase, { showKeys: () => showTab('keys'), inspectKeyImage: inspectReceivedKeyImage });
 initKeysUi({ siteBase, showHideTab: () => { setExperience(false); showTab('hide'); }, showKeysTab: () => showTab('keys') });
+initFileDrops();
 void handleToHash(location.hash);
 window.addEventListener('hashchange', () => void handleToHash(location.hash));
 

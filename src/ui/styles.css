@@ -298,6 +298,10 @@ legend { padding: 0 6px; color: var(--text-primary); font-weight: 550; }
 .file-tabs button[aria-selected='true'] { border-color: var(--signal-violet); background: color-mix(in srgb, var(--signal-violet) 16%, transparent); color: var(--text-primary); }
 .file-paste { margin: 10px 0; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius-control); }
 .file-paste:focus { outline: 2px solid var(--signal-violet); outline-offset: 2px; }
+.file-drop { min-width: 0; margin: 10px 0; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius-control); }
+.file-drop.over { border-color: var(--signal-violet); background: color-mix(in srgb, var(--signal-violet) 12%, var(--surface)); }
+.file-drop-hint { flex-basis: 100%; margin: 6px 0 0; }
+.file-drop > .hint { max-width: 100%; overflow-wrap: anywhere; }
 #out-info { margin-bottom: 10px; text-align: center; }
 
 #drop {
