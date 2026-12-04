@@ -1,12 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-
 describe('lazy-loaded reveal animations', () => {
-  it('main.ts loads the animation code with a dynamic import, never a static one', () => {
-    expect(main).toContain("import('./reveal-anim')");
-    const staticImports = [...main.matchAll(/^import\s+(?!type\b)[^;]*from\s+'\.\/reveal-anim'/gm)];
+  it.each(['main', 'imageaccessui'])('%s loads the animation code with a dynamic import, never a static one', (name) => {
+    const source = readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
+    expect(source).toContain("import('./reveal-anim')");
+    const staticImports = [...source.matchAll(/^import\s+(?!type\b)[^;]*from\s+'\.\/reveal-anim'/gm)];
     expect(staticImports).toHaveLength(0);
   });
 

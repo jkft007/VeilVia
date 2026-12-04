@@ -10,6 +10,7 @@ import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
 import { findPhoto, hidePhoto } from './photo';
 import { initFileDrop } from './filetransfer';
+import { chooseRevealStyle } from './reveal-styles';
 
 let budget: ImageBudget;
 function imageBudget() {
@@ -49,6 +50,7 @@ export class ImagePointSender {
   private cover: Rgba | null = null;
   private accepted: HTMLInputElement;
   private file: HTMLInputElement;
+  private library: HTMLSelectElement;
   private notice: HTMLElement;
   private token = 0;
   constructor(private host: HTMLElement, private changed: () => void, private force = false) {
@@ -56,7 +58,9 @@ export class ImagePointSender {
       <label data-carrier-row>Key image style <select data-carrier><option value="codeart">Generated code art</option><option value="picture">Choose or generate a picture</option></select></label>
       <div data-editor hidden>
         <div data-cover-drop><label>Picture to hold the secret/key <input data-cover type="file" accept="image/*,.heic,.heif" /></label></div>
+        <label>Generated picture theme or scene <select data-picture-library><option value="landmarks">Colourful landmarks (original)</option></select></label>
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
+        <p class="hint">Choose a still picture from the reveal library, or a theme for a random matching scene. Choosing or generating a new picture clears your selected points. You can still select, paste or drop your own picture.</p>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
         <p data-points class="hint">Choose Photo landmarks for point tolerance (about 3% in each direction), or Keypad buttons to find button edges automatically. Review the suggested outlines and choose Confirm buttons & enter sequence; use Correct outlines if any buttons are missed or incorrectly detected. In keypad mode, anywhere inside the same outlined button counts as the same key. Check that every button, including unused keys, is outlined. The complete public layout travels with the image, never your chosen sequence. Select 6 to 16 steps in order; repeats are allowed. The receiver uses the image's rules automatically. Zoom and Fit image only change the view. Share the sequence separately; never send an annotated screenshot.</p>
@@ -71,6 +75,9 @@ export class ImagePointSender {
     this.pickerHost = host.querySelector('[data-picker]')!;
     this.accepted = host.querySelector('[data-risk]')!;
     this.file = host.querySelector('[data-cover]')!;
+    this.library = host.querySelector('[data-picture-library]')!;
+    for (const group of document.querySelectorAll('#anim-style optgroup')) this.library.append(group.cloneNode(true));
+    this.library.onchange = () => { void this.generate(); };
     initFileDrop(this.file, host.querySelector('[data-cover-drop]')!);
     this.notice = host.querySelector('[data-notice]')!;
     this.picker = new PointPicker(this.pickerHost, () => this.changed());
@@ -81,7 +88,7 @@ export class ImagePointSender {
     };
     this.method.onchange = sync;
     this.carrier.onchange = sync;
-    host.querySelector<HTMLButtonElement>('[data-generate]')!.onclick = () => this.generate();
+    host.querySelector<HTMLButtonElement>('[data-generate]')!.onclick = () => { void this.generate(); };
     this.file.onchange = () => { const file = this.file.files?.[0]; if (file) void this.load(file); };
     host.addEventListener('paste', (event) => {
       if (this.editor.hidden) return;
@@ -100,7 +107,7 @@ export class ImagePointSender {
     this.pickerHost.hidden = !this.enabled;
     for (const element of this.host.querySelectorAll<HTMLElement>('[data-points]')) element.hidden = !this.enabled;
     if (!this.editor.hidden) {
-      if (!this.cover) this.generate();
+      if (!this.cover) void this.generate();
       else this.showCover();
     }
   }
@@ -116,23 +123,45 @@ export class ImagePointSender {
     this.showCover();
     this.changed();
   }
-  private generate(): void {
-    this.token++;
-    const canvas = rgbaToCanvas(generateCover(1024, 768));
-    const ctx = canvas.getContext('2d')!;
-    for (let i = 0; i < 35; i++) {
-      const x = 35 + Math.random() * 954;
-      const y = 35 + Math.random() * 698;
-      const size = 10 + Math.random() * 35;
-      ctx.fillStyle = `hsl(${Math.random() * 360} 75% 65%)`;
-      ctx.beginPath();
-      if (i % 3) ctx.arc(x, y, size, 0, Math.PI * 2);
-      else { ctx.moveTo(x, y - size); ctx.lineTo(x + size, y + size); ctx.lineTo(x - size, y + size); }
-      ctx.fill();
-    }
+  private async generate(): Promise<void> {
+    const token = ++this.token;
+    this.cover = null;
+    this.picker.clear();
+    this.preview.replaceChildren();
+    this.accepted.checked = false;
     this.file.value = '';
-    this.setImage({ width: canvas.width, height: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data });
-    this.notice.textContent = this.enabled ? 'New picture generated locally. Choose your points before encrypting.' : 'New picture generated locally. Protect it with the image passcode below.';
+    this.notice.textContent = 'Generating picture locally...';
+    this.changed();
+    try {
+      const style = chooseRevealStyle(this.library.value);
+      const animation = style ? await import('./reveal-anim') : null;
+      if (token !== this.token) return;
+      const canvas = rgbaToCanvas(generateCover(1024, 768));
+      const ctx = canvas.getContext('2d')!;
+      for (let i = 0; i < 35; i++) {
+        const x = 35 + Math.random() * 954;
+        const y = 35 + Math.random() * 698;
+        const size = 10 + Math.random() * 35;
+        ctx.fillStyle = `hsl(${Math.random() * 360} 75% 65%)`;
+        ctx.beginPath();
+        if (i % 3) ctx.arc(x, y, size, 0, Math.PI * 2);
+        else { ctx.moveTo(x, y - size); ctx.lineTo(x + size, y + size); ctx.lineTo(x - size, y + size); }
+        ctx.fill();
+      }
+      if (animation && style) {
+        const picture = document.createElement('canvas');
+        // Enlarge the stage artwork so its characters remain useful landmarks in a fitted phone view.
+        picture.width = canvas.width / 2; picture.height = canvas.height / 2;
+        animation.playReveal({ canvas: picture, source: canvas, text: 'VEILVIA\nPICTURE PASSCODE', mode: 'stego', reduceMotion: false, style, still: true });
+        ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      }
+      const context = canvas.getContext('2d')!;
+      this.setImage({ width: canvas.width, height: canvas.height, data: context.getImageData(0, 0, canvas.width, canvas.height).data });
+      const label = style ? [...this.library.options].find((option) => option.value === style)?.textContent : 'New';
+      this.notice.textContent = `${label} picture generated locally. ${this.enabled ? 'Choose your points before encrypting.' : 'Protect it with the image passcode below.'}`;
+    } catch (e) {
+      if (token === this.token) this.notice.textContent = `Could not generate picture: ${(e as Error).message}. Choose another scene or your own picture.`;
+    }
   }
   private async load(file: File): Promise<void> {
     const token = ++this.token;
@@ -175,6 +204,7 @@ export class ImagePointSender {
     this.accepted.checked = false;
     this.method.value = this.force ? 'points' : 'typed';
     this.carrier.value = 'codeart';
+    this.library.value = 'landmarks';
     this.notice.textContent = '';
     this.syncEditor();
   }
