@@ -58,7 +58,7 @@ export class ImagePointSender {
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
-        <p data-points class="hint">Choose Photo landmarks for point tolerance (about 3% in each direction), or Keypad buttons to outline every button before entering your sequence. In keypad mode, anywhere inside the same button counts as the same key. The complete public layout travels with the image, never your chosen sequence. Select 6 to 16 steps in order; repeats are allowed. The receiver uses the image's rules automatically. Zoom and Fit image only change the view. Share the sequence separately; never send an annotated screenshot.</p>
+        <p data-points class="hint">Choose Photo landmarks for point tolerance (about 3% in each direction), or Keypad buttons to find button edges automatically. Review the suggested outlines and choose Confirm buttons & enter sequence; use Correct outlines if any buttons are missed or incorrectly detected. In keypad mode, anywhere inside the same outlined button counts as the same key. Check that every button, including unused keys, is outlined. The complete public layout travels with the image, never your chosen sequence. Select 6 to 16 steps in order; repeats are allowed. The receiver uses the image's rules automatically. Zoom and Fit image only change the view. Share the sequence separately; never send an annotated screenshot.</p>
         <div data-picker></div>
         <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points and keypad sequences can be guessed, observed or tried offline. Keypad layouts and tolerance hints are public and can assist guessing; all keypad buttons, not just the chosen ones, must be defined. Local retry and expiry rules cannot protect copied images.</label>
         <p data-notice class="hint" role="status"></p>
@@ -150,7 +150,7 @@ export class ImagePointSender {
   async prepare() {
     if (!this.cover) throw new Error('Choose or generate a picture first.');
     if (!this.accepted.checked) throw new Error('Accept the image-point guessing risk before encrypting.');
-    if (this.picker.editingRegions) throw new Error('Finish defining every keypad button with Use regions & enter sequence, then select your passcode.');
+    if (this.picker.editingRegions) throw new Error('Check every keypad button and choose Confirm buttons & enter sequence, then select your passcode.');
     const regions = this.picker.regions;
     return regions ? prepareRegionPointLock(this.cover, regions, this.picker.positions) : prepareTolerantPointLock(this.cover, this.picker.positions);
   }
