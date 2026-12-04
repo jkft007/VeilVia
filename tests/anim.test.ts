@@ -1,57 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { openPayload, sealPayload, WrongPassphraseError } from '../src/crypto';
 import { crc32, FLAG_ANIM, MODE_CODEART, parsePacket } from '../src/packet';
-import { idToStyle, playReveal, STYLES, styleToId } from '../src/reveal-anim';
+import { idToStyle, STYLES, styleToId } from '../src/reveal-anim';
 import { chooseRevealStyle, NO_ANIM, revealChoiceToId, THEMES } from '../src/reveal-styles';
 import { assemble, splitPacket } from '../src/split';
-
-describe('frozen reveal library pictures', () => {
-  function canvasEnvironment() {
-    const paint = vi.fn();
-    const gradient = { addColorStop() {} };
-    const context = new Proxy({
-      fillRect: paint,
-      measureText: (text: string) => ({ width: text.length * 10 }),
-      createLinearGradient: () => gradient,
-      createRadialGradient: () => gradient,
-    }, { get: (target, key) => key in target ? Reflect.get(target, key) : () => {} });
-    const makeCanvas = () => ({
-      width: 1024, height: 768, dataset: {},
-      getContext: () => context,
-      getBoundingClientRect: () => ({ width: 600, height: 300 }),
-    }) as unknown as HTMLCanvasElement;
-    const frames = vi.fn();
-    vi.stubGlobal('window', { devicePixelRatio: 3 });
-    vi.stubGlobal('document', { createElement: makeCanvas });
-    vi.stubGlobal('requestAnimationFrame', frames);
-    return { canvas: makeCanvas(), frames, paint };
-  }
-
-  it('renders a complete still immediately at the requested pixel size without starting an animation', async () => {
-    const { canvas, frames, paint } = canvasEnvironment();
-    try {
-      const handle = playReveal({ canvas, source: canvas, text: 'VEILVIA\nPICTURE PASSCODE', mode: 'stego', reduceMotion: false, style: 'christmastree', still: true });
-      await handle.done;
-      expect([canvas.width, canvas.height]).toEqual([1024, 768]);
-      expect(paint).toHaveBeenCalled();
-      expect(frames).not.toHaveBeenCalled();
-      const calls = paint.mock.calls.length;
-      handle.skip();
-      expect(paint.mock.calls.length).toBe(calls);
-    } finally { vi.unstubAllGlobals(); }
-  });
-
-  it('preserves animated reveal sizing and scheduling when not making a still picture', async () => {
-    const { canvas, frames } = canvasEnvironment();
-    try {
-      const handle = playReveal({ canvas, source: canvas, text: 'A secret', mode: 'stego', reduceMotion: false, style: 'christmastree' });
-      expect([canvas.width, canvas.height]).toEqual([1800, 900]);
-      expect(frames).toHaveBeenCalledOnce();
-      frames.mock.calls[0][0](performance.now() + 60000);
-      await handle.done;
-    } finally { vi.unstubAllGlobals(); }
-  });
-});
 
 describe('reveal animation stored with the image', () => {
   it('round-trips the sender choice for text and files, and is absent when none was chosen', async () => {

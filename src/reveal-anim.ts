@@ -13,8 +13,6 @@ export interface RevealOptions {
   reduceMotion: boolean;
   /** Force one style (default: pick one at random). */
   style?: RevealStyle;
-  /** Render a frozen library picture at the canvas's intrinsic size, without scheduling animation. */
-  still?: boolean;
 }
 export interface RevealHandle {
   done: Promise<void>;
@@ -45,8 +43,8 @@ interface Spark {
 
 export function playReveal(o: RevealOptions): RevealHandle {
   const { canvas } = o;
-  const dpr = o.still ? 1 : window.devicePixelRatio || 1;
-  const rect = o.still ? canvas : canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
   const W = Math.max(280, rect.width);
   const H = Math.max(180, rect.height);
   canvas.width = Math.round(W * dpr);
@@ -7594,7 +7592,7 @@ export function playReveal(o: RevealOptions): RevealHandle {
     const own = special[style];
     if (own) {
       own(r, t);
-      if (!o.still) requestAnimationFrame(frame);
+      requestAnimationFrame(frame);
       return;
     }
     if (style === 'matrix') {
@@ -7839,16 +7837,10 @@ export function playReveal(o: RevealOptions): RevealHandle {
       if (r < 20) clear();
       drawFireworks(r);
     }
-    if (!o.still) requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
   };
 
-  if (o.still) {
-    const progress = style === 'moon' ? 0.65 : style === 'sleigh' ? 0.48 : 0.38;
-    const at = T_INTRO + (style === 'giftwrap' ? 100 : T_RES * progress);
-    // Warm up particles and trails before freezing, rather than capturing their empty first frame.
-    for (let step = 0; step <= 24; step++) frame(t0 + at * step / 24);
-    resolveDone();
-  } else requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
   return {
     done,
     skip: () => {

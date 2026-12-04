@@ -10,7 +10,7 @@ import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
 import { findPhoto, hidePhoto } from './photo';
 import { initFileDrop } from './filetransfer';
-import { chooseRevealStyle } from './reveal-styles';
+import { choosePointPhoto, loadPointPhoto, PICTURE_THEMES } from './pointpictures';
 
 let budget: ImageBudget;
 function imageBudget() {
@@ -51,6 +51,7 @@ export class ImagePointSender {
   private accepted: HTMLInputElement;
   private file: HTMLInputElement;
   private library: HTMLSelectElement;
+  private lastPhoto?: string;
   private notice: HTMLElement;
   private token = 0;
   constructor(private host: HTMLElement, private changed: () => void, private force = false) {
@@ -58,9 +59,9 @@ export class ImagePointSender {
       <label data-carrier-row>Key image style <select data-carrier><option value="codeart">Generated code art</option><option value="picture">Choose or generate a picture</option></select></label>
       <div data-editor hidden>
         <div data-cover-drop><label>Picture to hold the secret/key <input data-cover type="file" accept="image/*,.heic,.heif" /></label></div>
-        <label>Generated picture theme or scene <select data-picture-library><option value="landmarks">Colourful landmarks (original)</option></select></label>
+        <label>Picture theme <select data-picture-library><option value="landmarks">Colourful landmarks (original)</option></select></label>
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
-        <p class="hint">Choose a still picture from the reveal library, or a theme for a random matching scene. Choosing or generating a new picture clears your selected points. You can still select, paste or drop your own picture.</p>
+        <p class="hint">Generate picks a realistic photograph from your chosen theme, not an animation frame or a new AI-generated image. Photos are bundled with this site; no external image service is contacted. Changing the picture clears your points. You can still select, paste or drop your own picture.</p>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
         <p data-points class="hint">Choose Photo landmarks for point tolerance (about 3% in each direction), or Keypad buttons to find button edges automatically. Review the suggested outlines and choose Confirm buttons & enter sequence; use Correct outlines if any buttons are missed or incorrectly detected. In keypad mode, anywhere inside the same outlined button counts as the same key. Check that every button, including unused keys, is outlined. The complete public layout travels with the image, never your chosen sequence. Select 6 to 16 steps in order; repeats are allowed. The receiver uses the image's rules automatically. Zoom and Fit image only change the view. Share the sequence separately; never send an annotated screenshot.</p>
@@ -76,7 +77,7 @@ export class ImagePointSender {
     this.accepted = host.querySelector('[data-risk]')!;
     this.file = host.querySelector('[data-cover]')!;
     this.library = host.querySelector('[data-picture-library]')!;
-    for (const group of document.querySelectorAll('#anim-style optgroup')) this.library.append(group.cloneNode(true));
+    for (const theme of PICTURE_THEMES) this.library.append(new Option(theme.label, `theme:${theme.key}`));
     this.library.onchange = () => { void this.generate(); };
     initFileDrop(this.file, host.querySelector('[data-cover-drop]')!);
     this.notice = host.querySelector('[data-notice]')!;
@@ -133,9 +134,15 @@ export class ImagePointSender {
     this.notice.textContent = 'Generating picture locally...';
     this.changed();
     try {
-      const style = chooseRevealStyle(this.library.value);
-      const animation = style ? await import('./reveal-anim') : null;
-      if (token !== this.token) return;
+      if (this.library.value !== 'landmarks') {
+        const photo = choosePointPhoto(this.library.value, this.lastPhoto);
+        const image = await loadPointPhoto(photo);
+        if (token !== this.token) return;
+        this.lastPhoto = photo.file;
+        this.setImage(image);
+        this.notice.textContent = `${photo.label}. ${this.enabled ? 'Choose your points before encrypting.' : 'Protect this picture with the image passcode below.'} The exact photo travels in the exported PNG; the recipient does not regenerate it.`;
+        return;
+      }
       const canvas = rgbaToCanvas(generateCover(1024, 768));
       const ctx = canvas.getContext('2d')!;
       for (let i = 0; i < 35; i++) {
@@ -148,19 +155,11 @@ export class ImagePointSender {
         else { ctx.moveTo(x, y - size); ctx.lineTo(x + size, y + size); ctx.lineTo(x - size, y + size); }
         ctx.fill();
       }
-      if (animation && style) {
-        const picture = document.createElement('canvas');
-        // Enlarge the stage artwork so its characters remain useful landmarks in a fitted phone view.
-        picture.width = canvas.width / 2; picture.height = canvas.height / 2;
-        animation.playReveal({ canvas: picture, source: canvas, text: 'VEILVIA\nPICTURE PASSCODE', mode: 'stego', reduceMotion: false, style, still: true });
-        ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
-      }
       const context = canvas.getContext('2d')!;
       this.setImage({ width: canvas.width, height: canvas.height, data: context.getImageData(0, 0, canvas.width, canvas.height).data });
-      const label = style ? [...this.library.options].find((option) => option.value === style)?.textContent : 'New';
-      this.notice.textContent = `${label} picture generated locally. ${this.enabled ? 'Choose your points before encrypting.' : 'Protect it with the image passcode below.'}`;
+      this.notice.textContent = `New picture generated locally. ${this.enabled ? 'Choose your points before encrypting.' : 'Protect it with the image passcode below.'}`;
     } catch (e) {
-      if (token === this.token) this.notice.textContent = `Could not generate picture: ${(e as Error).message}. Choose another scene or your own picture.`;
+      if (token === this.token) this.notice.textContent = (e as Error).message || 'Could not generate picture. Choose another theme or your own picture.';
     }
   }
   private async load(file: File): Promise<void> {
@@ -205,6 +204,7 @@ export class ImagePointSender {
     this.method.value = this.force ? 'points' : 'typed';
     this.carrier.value = 'codeart';
     this.library.value = 'landmarks';
+    this.lastPhoto = undefined;
     this.notice.textContent = '';
     this.syncEditor();
   }
