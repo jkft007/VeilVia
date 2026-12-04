@@ -38,7 +38,8 @@ describe('recipient instructions for encrypted files', () => {
 
   it('tells point-lock recipients to repeat the image regions instead of entering a typed code', () => {
     const message = fileShareMessage(link, true, { label: 'Sender', own: true }, 'points');
-    expect(message).toContain('select the same grid regions in the same order');
+    expect(message).toContain('select the same photo points or outlined keypad buttons in the same order');
+    expect(message).toContain('image supplies the selection rules');
     expect(message).toContain('point order separately');
     expect(message).not.toContain('enter the image passcode');
     expect(message).toContain('do not need my private key');

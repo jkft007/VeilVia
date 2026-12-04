@@ -4,7 +4,7 @@ import { blobToRgba, generateCover, rgbaToCanvas } from './imageio';
 import { DEFAULT_IMAGE_POLICY, ImageBudget, ImageLockedError, type ImagePolicy } from './imagepolicy';
 import { parsePacket } from './packet';
 import { PointPicker } from './pointpicker';
-import { prepareTolerantPointLock, pointPasscode, readPointImage, verifyPointPicture, type PointEnvelope } from './pointlock';
+import { prepareTolerantPointLock, prepareRegionPointLock, pointPasscode, readPointImage, verifyPointPicture, type PointEnvelope } from './pointlock';
 import { poofCanvas } from './poof';
 import { decodePlainQr } from './qrmodes';
 import { defaultStore, fingerprint, memoryStore } from './throttle';
@@ -58,9 +58,9 @@ export class ImagePointSender {
         <button data-generate type="button" class="ghost small">Generate a new picture</button>
         <p class="hint">Send the original PNG unchanged, without resizing, cropping or JPEG conversion.</p>
         <div data-preview class="image-cover-preview"></div>
-        <p data-points class="hint">Select 6 to 16 points in order. You can select the same place more than once; nearby repeat clicks snap to that point. Each shaded box shows the approximate placement tolerance around an original point (about 3% of the image width and height in each direction). The receiver can click slightly off-center, including across old grid boundaries. Mouse-wheel zoom follows the cursor; drag the bottom-right corner to resize the view. These controls never resize the exported PNG. Remember the complete order or share it through a separate trusted route; never send an annotated screenshot. Markers are not exported.</p>
+        <p data-points class="hint">Choose Photo landmarks for point tolerance (about 3% in each direction), or Keypad buttons to outline every button before entering your sequence. In keypad mode, anywhere inside the same button counts as the same key. The complete public layout travels with the image, never your chosen sequence. Select 6 to 16 steps in order; repeats are allowed. The receiver uses the image's rules automatically. Zoom and Fit image only change the view. Share the sequence separately; never send an annotated screenshot.</p>
         <div data-picker></div>
-        <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points can be guessed, observed or tried offline. Public tolerance hints reveal partial positioning and can assist guessing. Local retry and expiry rules cannot protect copied images.</label>
+        <label data-points class="check"><input data-risk type="checkbox" /> I understand memorable picture points and keypad sequences can be guessed, observed or tried offline. Keypad layouts and tolerance hints are public and can assist guessing; all keypad buttons, not just the chosen ones, must be defined. Local retry and expiry rules cannot protect copied images.</label>
         <p data-notice class="hint" role="status"></p>
       </div>`;
     this.method = host.querySelector('[data-method]')!;
@@ -150,7 +150,9 @@ export class ImagePointSender {
   async prepare() {
     if (!this.cover) throw new Error('Choose or generate a picture first.');
     if (!this.accepted.checked) throw new Error('Accept the image-point guessing risk before encrypting.');
-    return prepareTolerantPointLock(this.cover, this.picker.positions);
+    if (this.picker.editingRegions) throw new Error('Finish defining every keypad button with Use regions & enter sequence, then select your passcode.');
+    const regions = this.picker.regions;
+    return regions ? prepareRegionPointLock(this.cover, regions, this.picker.positions) : prepareTolerantPointLock(this.cover, this.picker.positions);
   }
   async render(packet: Uint8Array, passcode: string): Promise<Rgba> {
     if (this.carrier.value !== 'picture') return encodeCodeArt(packet);

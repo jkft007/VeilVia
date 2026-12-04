@@ -1,6 +1,6 @@
 import type { Rgba } from './codeart';
 import { rgbaToCanvas } from './imageio';
-import { MAX_POINTS, POINT_GRID, TOLERANT_POINT_GRID, pointCells, type ImagePoint, type PointEnvelope } from './pointlock';
+import { MAX_POINTS, MAX_POINT_REGIONS, POINT_GRID, TOLERANT_POINT_GRID, normalizePointRegions, pointCells, type ImagePoint, type ImageRegion, type PointEnvelope } from './pointlock';
 
 export class PointPicker {
   readonly canvas = document.createElement('canvas');
@@ -8,6 +8,17 @@ export class PointPicker {
   private viewport = document.createElement('div');
   private count = document.createElement('p');
   private zoom = document.createElement('input');
+  private mode = document.createElement('select');
+  private modeLabel = document.createElement('label');
+  private regionControls = document.createElement('div');
+  private editRegions = document.createElement('button');
+  private useRegions = document.createElement('button');
+  private layout: ImageRegion[] = [];
+  private defining = false;
+  private corner?: ImagePoint;
+  private draftEnd?: ImagePoint;
+  private dragging = false;
+  private pointerId?: number;
   private selected: ImagePoint[] = [];
   private envelope?: PointEnvelope;
   private grid = TOLERANT_POINT_GRID;
@@ -16,10 +27,23 @@ export class PointPicker {
   private busy = false;
   private observer?: ResizeObserver;
   private resizeFrame = 0;
-  constructor(host: HTMLElement, private changed: () => void = () => {}, offerAccuracyTest = true) {
+  constructor(host: HTMLElement, private changed: () => void = () => {}, private options: { accuracyTest?: boolean; regions?: boolean } = {}) {
     host.classList.add('point-picker');
     const controls = document.createElement('div');
     controls.className = 'row';
+    this.modeLabel.textContent = 'Selection mode ';
+    this.modeLabel.className = 'point-selection-mode';
+    this.mode.append(new Option('Photo landmarks (point tolerance)', 'photo'), new Option('Keypad buttons (whole regions)', 'regions'));
+    this.mode.setAttribute('aria-label', 'Image selection mode');
+    this.mode.onchange = () => {
+      this.layout = [];
+      this.defining = this.keypad;
+      this.reset();
+      this.syncRegions();
+      this.changed();
+    };
+    this.modeLabel.append(this.mode);
+    controls.append(this.modeLabel);
     const zoomLabel = document.createElement('label');
     zoomLabel.textContent = 'Zoom ';
     this.zoom.type = 'range';
@@ -48,11 +72,12 @@ export class PointPicker {
       button.onclick = () => { if (!this.locked()) { action(); this.draw(); this.changed(); } };
       controls.append(button);
     }
-    if (offerAccuracyTest) {
+    if (options.accuracyTest !== false) {
       const test = document.createElement('button');
       test.type = 'button';
       test.className = 'ghost small';
       test.textContent = 'Test point accuracy';
+      test.hidden = true;
       test.onclick = async () => {
         if (this.locked() || !this.source.width) return;
         try {
@@ -71,13 +96,44 @@ export class PointPicker {
     this.viewport.className = 'point-viewport';
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute('role', 'application');
-    this.canvas.setAttribute('aria-label', 'Ordered image points. The full image fits the view initially. Click locations, including the same place more than once, or use arrow keys and Enter or Space to select. Mouse wheel zooms at the cursor. Fit image resets zoom. Drag the bottom-right corner to resize the view.');
+    this.canvas.setAttribute('aria-label', 'Ordered image selections. The full image fits initially. Select points or keypad buttons in order, including repeats. Arrow keys move and Enter or Space selects. To define keypad regions, drag rectangles around all buttons, or use arrows and Enter to choose opposite corners. Mouse wheel zooms; Fit image restores the full view.');
     this.canvas.onclick = (event) => {
       if (this.locked() || !this.source.width) return;
+      if (this.defining) return;
       const rect = this.canvas.getBoundingClientRect();
       const x = (event.clientX - rect.left) / rect.width;
       const y = (event.clientY - rect.top) / rect.height;
       if (x >= 0 && y >= 0 && x < 1 && y < 1) this.add({ x, y });
+    };
+    const pointerPoint = (event: PointerEvent): ImagePoint => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)), y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) };
+    };
+    this.canvas.onpointerdown = (event) => {
+      if (!this.defining || this.locked() || this.dragging || event.button !== 0 || !this.source.width) return;
+      event.preventDefault();
+      this.canvas.focus({ preventScroll: true });
+      this.canvas.setPointerCapture(event.pointerId);
+      this.pointerId = event.pointerId;
+      this.corner = this.draftEnd = pointerPoint(event);
+      this.dragging = true;
+      this.draw();
+    };
+    this.canvas.onpointermove = (event) => {
+      if (!this.dragging || event.pointerId !== this.pointerId) return;
+      this.draftEnd = pointerPoint(event);
+      this.draw();
+    };
+    this.canvas.onpointerup = (event) => {
+      if (!this.dragging || event.pointerId !== this.pointerId) return;
+      this.dragging = false;
+      this.pointerId = undefined;
+      if (this.locked()) { this.corner = this.draftEnd = undefined; this.draw(); return; }
+      this.addRegion(pointerPoint(event));
+    };
+    this.canvas.onpointercancel = (event) => {
+      if (event.pointerId !== this.pointerId) return;
+      this.pointerId = undefined; this.dragging = false; this.corner = this.draftEnd = undefined; this.draw();
     };
     this.canvas.addEventListener('wheel', (event) => {
       if (!this.source.width || !event.deltaY) return;
@@ -93,52 +149,135 @@ export class PointPicker {
     }, { passive: false });
     this.canvas.onkeydown = (event) => {
       if (this.locked()) return;
+      if (this.keypad && !this.defining) {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+          event.preventDefault();
+          this.cursor = this.cursor < 0 ? 0 : Math.max(0, Math.min(this.layout.length - 1, this.cursor + (event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1)));
+          this.draw();
+          const region = this.layout[this.cursor];
+          if (region) this.scrollToPoint({ x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 });
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          const region = this.layout[this.cursor];
+          if (region) this.add({ x: (region.left + region.right) / 2, y: (region.top + region.bottom) / 2 });
+        }
+        return;
+      }
       const arrows: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.grid, ArrowDown: this.grid };
       if (event.key in arrows) {
         event.preventDefault();
         const start = this.cursor < 0 ? Math.floor(this.grid ** 2 / 2) : this.cursor;
         this.cursor = Math.max(0, Math.min(this.grid ** 2 - 1, start + arrows[event.key]));
         this.draw();
-        const x = (this.cursor % this.grid + 0.5) / this.grid * this.canvas.clientWidth;
-        const y = (Math.floor(this.cursor / this.grid) + 0.5) / this.grid * this.canvas.clientHeight;
-        this.viewport.scrollTo({ left: Math.max(0, x - this.viewport.clientWidth / 2), top: Math.max(0, y - this.viewport.clientHeight / 2) });
+        this.scrollToPoint({ x: (this.cursor % this.grid + 0.5) / this.grid, y: (Math.floor(this.cursor / this.grid) + 0.5) / this.grid });
       } else if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        if (this.cursor >= 0) this.add({ x: (this.cursor % this.grid + 0.5) / this.grid, y: (Math.floor(this.cursor / this.grid) + 0.5) / this.grid });
+        if (this.cursor >= 0) {
+          const point = { x: (this.cursor % this.grid + 0.5) / this.grid, y: (Math.floor(this.cursor / this.grid) + 0.5) / this.grid };
+          if (!this.defining) this.add(point);
+          else if (this.corner) this.addRegion(point);
+          else { this.corner = this.draftEnd = point; this.draw(); }
+        }
       }
     };
+    this.regionControls.className = 'row';
+    for (const [label, action] of [
+      ['Undo region', () => { this.layout.pop(); }],
+      ['Clear regions', () => { this.layout = []; }],
+    ] as const) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'ghost small'; button.textContent = label;
+      button.onclick = () => {
+        if (this.locked()) return;
+        action(); this.corner = this.draftEnd = undefined; this.syncRegions(); this.draw(); this.changed();
+      };
+      this.regionControls.append(button);
+    }
+    this.useRegions.type = this.editRegions.type = 'button';
+    this.useRegions.className = 'primary small'; this.editRegions.className = 'ghost small';
+    this.useRegions.textContent = 'Use regions & enter sequence';
+    this.editRegions.textContent = 'Edit keypad regions';
+    this.useRegions.onclick = () => {
+      if (this.locked() || this.layout.length < 2) return;
+      this.defining = false; this.reset(); this.syncRegions(); this.changed();
+    };
+    this.editRegions.onclick = () => {
+      if (this.locked()) return;
+      this.defining = true; this.reset(); this.syncRegions(); this.changed();
+    };
+    this.regionControls.append(this.useRegions);
     this.viewport.append(this.canvas);
-    host.append(controls, this.count, this.viewport);
+    host.append(controls, this.regionControls, this.editRegions, this.count, this.viewport);
     if (typeof ResizeObserver !== 'undefined') {
       this.observer = new ResizeObserver(() => this.scheduleResize());
       this.observer.observe(this.viewport);
     }
     this.clear();
   }
+  private get keypad(): boolean { return this.mode.value === 'regions'; }
+  get regions(): ImageRegion[] | undefined { return this.keypad ? this.layout.map((region) => ({ ...region })) : undefined; }
+  get editingRegions(): boolean { return this.defining; }
+  private syncRegions(): void {
+    this.modeLabel.hidden = this.target !== undefined || this.options.regions === false;
+    this.regionControls.hidden = !this.keypad || !this.defining;
+    this.editRegions.hidden = !this.keypad || this.defining || this.target !== undefined;
+    this.useRegions.disabled = this.layout.length < 2 || this.busy;
+    this.canvas.classList.toggle('defining-regions', this.defining);
+  }
+  private scrollToPoint(point: ImagePoint): void {
+    this.viewport.scrollTo({ left: Math.max(0, point.x * this.canvas.clientWidth - this.viewport.clientWidth / 2), top: Math.max(0, point.y * this.canvas.clientHeight - this.viewport.clientHeight / 2) });
+  }
+  private addRegion(end: ImagePoint): void {
+    const start = this.corner;
+    this.corner = this.draftEnd = undefined;
+    if (!start) return;
+    try {
+      if (Math.abs(end.x - start.x) * this.source.width < 2 || Math.abs(end.y - start.y) * this.source.height < 2) throw new Error('Draw a rectangle with width and height around the whole button.');
+      this.layout = normalizePointRegions([...this.layout, { left: Math.min(start.x, end.x), top: Math.min(start.y, end.y), right: Math.max(start.x, end.x), bottom: Math.max(start.y, end.y) }]);
+      this.syncRegions(); this.draw(); this.changed();
+    } catch (error) {
+      this.draw();
+      this.count.textContent += ` ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
   private locked() { return this.busy || !!this.canvas.closest('[aria-busy="true"]'); }
   private add(point: ImagePoint) {
     if (this.selected.length >= (this.target ?? MAX_POINTS)) return;
-    const nearby = this.target ? undefined : this.selected.find((previous) => Math.abs(previous.x - point.x) <= 0.5 / this.grid && Math.abs(previous.y - point.y) <= 0.5 / this.grid);
+    if (this.keypad && pointCells({ regions: this.layout }, [point])[0] === this.layout.length) {
+      this.draw();
+      this.count.textContent += ' Click inside an outlined keypad button; gaps do not add a step.';
+      return;
+    }
+    const nearby = this.target || this.keypad ? undefined : this.selected.find((previous) => Math.abs(previous.x - point.x) <= 0.5 / this.grid && Math.abs(previous.y - point.y) <= 0.5 / this.grid);
     this.selected.push(nearby ?? point);
     this.draw();
     this.changed();
   }
-  get cells(): number[] { return pointCells(this.envelope ?? { grid: this.grid }, this.selected); }
+  get cells(): number[] { return pointCells(this.envelope ?? (this.keypad ? { regions: this.layout } : { grid: this.grid }), this.selected); }
   get positions(): ImagePoint[] { return this.selected.map((point) => ({ ...point })); }
-  setBusy(value: boolean): void { this.busy = value; this.canvas.setAttribute('aria-disabled', String(value)); }
+  setBusy(value: boolean): void { this.busy = value; this.mode.disabled = value; this.syncRegions(); this.canvas.setAttribute('aria-disabled', String(value)); }
   setImage(image: Rgba, target?: number, envelope?: PointEnvelope): void {
     rgbaToCanvas(image, this.source);
     this.target = target;
     this.envelope = envelope;
+    this.layout = envelope?.regions?.map((region) => ({ ...region })) ?? [];
+    if (target !== undefined) this.mode.value = envelope?.regions ? 'regions' : 'photo';
+    this.defining = target === undefined && this.keypad;
     this.grid = envelope ? envelope.grid ?? POINT_GRID : TOLERANT_POINT_GRID;
     this.reset();
+    this.syncRegions();
     this.fit();
   }
-  reset(): void { this.selected = []; this.cursor = -1; this.draw(); }
+  reset(): void { this.selected = []; this.cursor = -1; this.corner = this.draftEnd = undefined; this.dragging = false; this.pointerId = undefined; this.draw(); }
   dispose(): void { this.observer?.disconnect(); cancelAnimationFrame(this.resizeFrame); this.clear(); }
   clear(): void {
     this.selected = [];
     this.cursor = -1;
+    this.layout = [];
+    this.corner = this.draftEnd = undefined;
+    this.dragging = this.defining = false;
+    this.pointerId = undefined;
+    this.syncRegions();
     this.source.width = this.source.height = this.canvas.width = this.canvas.height = 0;
     this.count.textContent = '';
   }
@@ -169,6 +308,7 @@ export class PointPicker {
     this.canvas.height = this.source.height;
     const ctx = this.canvas.getContext('2d')!;
     ctx.drawImage(this.source, 0, 0);
+    if (this.keypad) { this.drawRegions(ctx); return; }
     const w = this.canvas.width / this.grid;
     const h = this.canvas.height / this.grid;
     const legacy = !!this.envelope && !this.envelope.offsets;
@@ -206,5 +346,30 @@ export class PointPicker {
       ctx.fillText(String(index + 1), Math.max(w / 2, Math.min(this.canvas.width - w / 2, x + w / 2)), Math.max(h / 2, Math.min(this.canvas.height - h / 2, y + h / 2)));
     });
     this.count.textContent = `${this.selected.length}${this.target ? ` of ${this.target}` : ''} points selected.${this.selected.length ? ` Click order: ${order.join(', ')}.` : ''} ${legacy ? 'Older image: use the original grid regions.' : 'Small placement differences are accepted (about 3% of image width/height around each original point).'} ${this.target ? 'Repeat the sender\'s locations and repeated clicks in the same order.' : `Choose 6 to ${MAX_POINTS} points in order; nearby repeat clicks snap to the same location.`} The full image fits at the default zoom. Mouse wheel zooms at the cursor; Fit image restores the full view. Drag the bottom-right corner to resize the view.`;
+  }
+  private drawRegions(ctx: CanvasRenderingContext2D): void {
+    const cells = this.cells;
+    const box = (region: ImageRegion, label?: string, active = false) => {
+      const x = region.left * this.canvas.width, y = region.top * this.canvas.height;
+      const w = (region.right - region.left) * this.canvas.width, h = (region.bottom - region.top) * this.canvas.height;
+      ctx.lineWidth = Math.max(2, this.canvas.width / 400);
+      ctx.strokeStyle = active ? '#fff' : '#d4caff';
+      ctx.fillStyle = active ? 'rgba(119,103,216,0.35)' : 'rgba(14,15,28,0.16)';
+      ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+      if (label) {
+        ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.max(12, Math.min(w, h) * 0.25)}px system-ui`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(label, x + 3, y + 3);
+      }
+    };
+    this.layout.forEach((region, index) => box(region, String(index + 1), cells.includes(index) || !this.defining && this.cursor === index));
+    if (this.corner && this.draftEnd) box({ left: Math.min(this.corner.x, this.draftEnd.x), top: Math.min(this.corner.y, this.draftEnd.y), right: Math.max(this.corner.x, this.draftEnd.x), bottom: Math.max(this.corner.y, this.draftEnd.y) });
+    if (this.defining && this.cursor >= 0) {
+      const x = (this.cursor % this.grid + 0.5) / this.grid * this.canvas.width;
+      const y = (Math.floor(this.cursor / this.grid) + 0.5) / this.grid * this.canvas.height;
+      ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 8, y); ctx.lineTo(x + 8, y); ctx.moveTo(x, y - 8); ctx.lineTo(x, y + 8); ctx.stroke();
+    }
+    this.count.textContent = this.defining
+      ? `${this.layout.length} of at most ${MAX_POINT_REGIONS} keypad regions defined. Drag a rectangle around every button, including unused keys. The complete layout is public; do not define just your secret sequence. Regions cannot overlap. Define at least two, then choose Use regions & enter sequence. Keyboard: use arrows and Enter/Space to select opposite corners.`
+      : `${this.selected.length}${this.target ? ` of ${this.target}` : ''} selections.${cells.length ? ` Key sequence: ${cells.map((cell) => cell + 1).join(', ')}.` : ''} Click anywhere inside each outlined button in the correct order; repeated keys are allowed.${this.target ? ' The image supplies this keypad layout automatically.' : ' Choose 6 to 16 keys. Editing the layout clears the sequence.'} The full image fits by default; zoom and Fit image do not change the keys.`;
   }
 }

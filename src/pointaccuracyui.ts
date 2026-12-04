@@ -42,7 +42,7 @@ export function showPointAccuracy(image: Rgba): void {
   let worst: ReturnType<typeof measurePointAccuracy> | undefined;
   const picker = new PointPicker(host, () => {
     next.disabled = busy || (envelope ? picker.positions.length !== original.length : picker.positions.length < 6);
-  }, false);
+  }, { accuracyTest: false, regions: false });
   const start = () => {
     envelope = undefined;
     original = [];

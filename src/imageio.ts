@@ -102,7 +102,7 @@ export async function copyMessage(canvases: HTMLCanvasElement | HTMLCanvasElemen
   const what = many ? `the ${list.length} images below, in order` : 'the image below';
   // For email clients that do not show images or run scripts: a link that opens the site with the secret already loaded.
   const direct = openLink ? ` Or open this link, which loads the secret for you: ${openLink}` : '';
-  const action = credential === 'points' ? 'select the same image grid regions in the same order, then press Reveal. Zoom and scroll if needed. Use the original PNG; the point order is shared separately' : `enter the ${credential} I gave you separately`;
+  const action = credential === 'points' ? 'select the same photo points or outlined keypad buttons in the same order, then press Reveal. The image supplies the selection rules. Zoom and Fit image are available. Use the original PNG; the selection order is shared separately' : `enter the ${credential} I gave you separately`;
   const text = `I sent you a secret. Open ${link} , add ${many ? 'all the images' : 'the image'} there (paste or drop ${many ? 'them' : 'it'}) and ${action}.${direct}`;
   const html = urls.then((urls) => new Blob([
     `<p>I sent you a secret. Open <a href="${link}">${link}</a>, add ${what} there (paste or save and drop ${many ? 'them' : 'it'}) and ${action}.</p>` +
