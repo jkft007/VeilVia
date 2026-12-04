@@ -14,7 +14,9 @@ export class PointPicker {
   private cursor = -1;
   private target?: number;
   private busy = false;
-  constructor(host: HTMLElement, private changed: () => void = () => {}) {
+  private observer?: ResizeObserver;
+  private resizeFrame = 0;
+  constructor(host: HTMLElement, private changed: () => void = () => {}, offerAccuracyTest = true) {
     host.classList.add('point-picker');
     const controls = document.createElement('div');
     controls.className = 'row';
@@ -29,6 +31,12 @@ export class PointPicker {
     this.zoom.oninput = () => this.resize();
     zoomLabel.append(this.zoom);
     controls.append(zoomLabel);
+    const fit = document.createElement('button');
+    fit.type = 'button';
+    fit.className = 'ghost small';
+    fit.textContent = 'Fit image';
+    fit.onclick = () => this.fit();
+    controls.append(fit);
     for (const [label, action] of [
       ['Undo point', () => { this.selected.pop(); }],
       ['Start points again', () => { this.selected = []; }],
@@ -40,12 +48,30 @@ export class PointPicker {
       button.onclick = () => { if (!this.locked()) { action(); this.draw(); this.changed(); } };
       controls.append(button);
     }
+    if (offerAccuracyTest) {
+      const test = document.createElement('button');
+      test.type = 'button';
+      test.className = 'ghost small';
+      test.textContent = 'Test point accuracy';
+      test.onclick = async () => {
+        if (this.locked() || !this.source.width) return;
+        try {
+          const { showPointAccuracy } = await import('./pointaccuracyui');
+          if (this.locked() || !this.source.width) return;
+          const image = this.source.getContext('2d')!.getImageData(0, 0, this.source.width, this.source.height);
+          showPointAccuracy(image);
+        } catch {
+          this.count.textContent = 'Could not open the accuracy test. Reload the page and try again.';
+        }
+      };
+      controls.append(test);
+    }
     this.count.className = 'hint';
     this.count.setAttribute('role', 'status');
     this.viewport.className = 'point-viewport';
     this.canvas.tabIndex = 0;
     this.canvas.setAttribute('role', 'application');
-    this.canvas.setAttribute('aria-label', 'Ordered image points. Click locations, including the same place more than once, or use arrow keys and Enter or Space to select. Mouse wheel zooms at the cursor. Drag the bottom-right corner to resize the view.');
+    this.canvas.setAttribute('aria-label', 'Ordered image points. The full image fits the view initially. Click locations, including the same place more than once, or use arrow keys and Enter or Space to select. Mouse wheel zooms at the cursor. Fit image resets zoom. Drag the bottom-right corner to resize the view.');
     this.canvas.onclick = (event) => {
       if (this.locked() || !this.source.width) return;
       const rect = this.canvas.getBoundingClientRect();
@@ -83,7 +109,10 @@ export class PointPicker {
     };
     this.viewport.append(this.canvas);
     host.append(controls, this.count, this.viewport);
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.resize()).observe(this.viewport);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(() => this.scheduleResize());
+      this.observer.observe(this.viewport);
+    }
     this.clear();
   }
   private locked() { return this.busy || !!this.canvas.closest('[aria-busy="true"]'); }
@@ -103,19 +132,33 @@ export class PointPicker {
     this.envelope = envelope;
     this.grid = envelope ? envelope.grid ?? POINT_GRID : TOLERANT_POINT_GRID;
     this.reset();
-    this.zoom.value = '1';
-    this.resize();
+    this.fit();
   }
   reset(): void { this.selected = []; this.cursor = -1; this.draw(); }
+  dispose(): void { this.observer?.disconnect(); cancelAnimationFrame(this.resizeFrame); this.clear(); }
   clear(): void {
     this.selected = [];
     this.cursor = -1;
     this.source.width = this.source.height = this.canvas.width = this.canvas.height = 0;
     this.count.textContent = '';
   }
+  private fit(): void {
+    this.zoom.value = '1';
+    this.resize();
+    this.viewport.scrollTo({ left: 0, top: 0 });
+    // A hidden panel may become visible without an observable size change.
+    this.scheduleResize();
+  }
+  private scheduleResize(): void {
+    if (this.resizeFrame) return;
+    this.resizeFrame = requestAnimationFrame(() => { this.resizeFrame = 0; this.resize(); });
+  }
   private resize(): void {
-    if (!this.source.width) return;
-    const width = (this.viewport.clientWidth || 660) * Number(this.zoom.value);
+    const availableWidth = this.viewport.clientWidth;
+    const availableHeight = this.viewport.clientHeight;
+    if (!this.source.width || !availableWidth || !availableHeight) return;
+    const scale = Math.min(availableWidth / this.source.width, availableHeight / this.source.height);
+    const width = this.source.width * scale * Number(this.zoom.value);
     this.canvas.style.width = `${width}px`;
     this.canvas.style.height = `${width * this.source.height / this.source.width}px`;
     this.draw();
@@ -162,6 +205,6 @@ export class PointPicker {
       ctx.textBaseline = 'middle';
       ctx.fillText(String(index + 1), Math.max(w / 2, Math.min(this.canvas.width - w / 2, x + w / 2)), Math.max(h / 2, Math.min(this.canvas.height - h / 2, y + h / 2)));
     });
-    this.count.textContent = `${this.selected.length}${this.target ? ` of ${this.target}` : ''} points selected.${this.selected.length ? ` Click order: ${order.join(', ')}.` : ''} ${legacy ? 'Older image: use the original grid regions.' : 'Small placement differences are accepted (about 3% of image width/height around each original point).'} ${this.target ? 'Repeat the sender\'s locations and repeated clicks in the same order.' : `Choose 6 to ${MAX_POINTS} points in order; nearby repeat clicks snap to the same location.`} Mouse wheel zooms at the cursor; drag the bottom-right corner to resize the view.`;
+    this.count.textContent = `${this.selected.length}${this.target ? ` of ${this.target}` : ''} points selected.${this.selected.length ? ` Click order: ${order.join(', ')}.` : ''} ${legacy ? 'Older image: use the original grid regions.' : 'Small placement differences are accepted (about 3% of image width/height around each original point).'} ${this.target ? 'Repeat the sender\'s locations and repeated clicks in the same order.' : `Choose 6 to ${MAX_POINTS} points in order; nearby repeat clicks snap to the same location.`} The full image fits at the default zoom. Mouse wheel zooms at the cursor; Fit image restores the full view. Drag the bottom-right corner to resize the view.`;
   }
 }
