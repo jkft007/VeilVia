@@ -128,6 +128,8 @@ export function initFilesUi(siteBase: () => string, deps: {
     $('file-key-preview').replaceChildren();
     $<HTMLTextAreaElement>('file-share-message').value = '';
     $<HTMLTextAreaElement>('file-base64-output').value = '';
+    $('file-key-expiry-note').textContent = '';
+    $('file-key-expiry-note').hidden = true;
     $('file-base64-result').hidden = true;
     $('file-send-result').hidden = true;
     $('download-key-image').hidden = true;
@@ -276,6 +278,10 @@ export function initFilesUi(siteBase: () => string, deps: {
       $('file-send-key-note').textContent = hasImage
         ? `The image contains this file's random 256-bit decryption key${selected ? ' and the selected public key, but never your private key' : ''}. Anyone with the image and ${pointLock ? 'correct point order' : 'passcode'} can open this file only. Keep the original PNG unchanged and share the ${pointLock ? 'point order' : 'passcode'} separately. You can import the one-file key into Your keys.${selected ? ' The matching saved private key can still decrypt without the image.' : ` Losing the image or ${pointLock ? 'point order' : 'passcode'} means the file cannot be recovered.`} Image limits do not revoke keys already imported or erase downloaded files. This file is not signed.`
         : 'Only the matching private key can decrypt this file. Selecting your own key does not give the recipient that private key. To share access to just this file without transferring your private key, enable the file access image option and encrypt again. A public-key image grants encryption access only. This file is not signed.';
+      $('file-key-expiry-note').hidden = !hasImage;
+      $('file-key-expiry-note').textContent = !hasImage ? '' : policy.expires
+        ? `Key image expires ${new Date(policy.expires * 1000).toLocaleString()}. Expiry is measured from creation, not the recipient's first opening. This is not a file-reading timer.`
+        : 'Key image has no time expiry. This does not add a reading timer to the decrypted file or its message.';
       $<HTMLTextAreaElement>('file-share-message').value = fileShareMessage(link, !!hasImage, shareKey, pointLock ? 'points' : 'passcode', policy);
       $('file-send-result').hidden = false;
       input('file-key-passcode').value = '';

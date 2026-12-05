@@ -25,10 +25,10 @@ function imageBudget() {
 
 export class ImagePolicyEditor {
   constructor(private host: HTMLElement, private expiry = true, defaults = { loads: 5, lifetime: 0 }) {
-    host.innerHTML = `<details class="more"><summary>Advanced image access limits</summary>
+    host.innerHTML = `${expiry ? '<label>Key image expires <select data-expiry><option value="0">Never</option><option value="300">In 5 minutes</option><option value="600">In 10 minutes</option><option value="3600">In 1 hour</option><option value="86400">In 24 hours</option><option value="604800">In 7 days</option></select></label><p class="hint">Expiry starts when this key image is created, not when it is first opened. This is not a reading timer. The Hide tab\'s message expiry and reading-time settings do not apply here. Expiry cannot erase downloaded files or keys already imported.</p>' : ''}
+      <details class="more"><summary>Advanced image access limits</summary>
       <label>Failed attempts per image <select data-attempts><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
       <label>Loads per browser-tab session <select data-loads><option>1</option><option>2</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
-      ${expiry ? '<label>Image expires <select data-expiry><option value="0">Never</option><option value="300">In 5 minutes</option><option value="600">In 10 minutes</option><option value="3600">In 1 hour</option><option value="86400">In 24 hours</option><option value="604800">In 7 days</option></select></label>' : ''}
       <p class="hint">These are local app rules, not protection against offline brute force. Failed guesses persist on this device; load counts last for this browser-tab session. Removing and adding an image does not reset them. Clearing storage, using another session or altering the app or clock can bypass them. Destroying a loaded image never erases downloaded copies or revokes keys already imported. Custom limits and expiry are visible in the original PNG's metadata and can identify it as a VeilVia image. Use strong credentials.</p></details>`;
     host.querySelector<HTMLSelectElement>('[data-loads]')!.value = String(defaults.loads);
     if (expiry) host.querySelector<HTMLSelectElement>('[data-expiry]')!.value = String(defaults.lifetime);

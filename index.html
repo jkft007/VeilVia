@@ -464,8 +464,8 @@
           <p id="file-access-image-help" class="hint">Recommended when selecting your own key pair; enabled by default for your keys. Choose code art or your own picture below. The image contains the selected public key and this file's secret decryption key, protected by a separate passcode or ordered image points. The recipient does not need your private key or local passphrase. Only turn this off when the recipient already has the matching private key. A public key alone cannot decrypt files.</p>
         </div>
         <div id="file-image-passcode-row">
-        <div id="file-image-lock"></div>
         <div id="file-image-policy"></div>
+        <div id="file-image-lock"></div>
         <div id="file-typed-code">
         <label for="file-key-passcode">Passcode to protect the key image</label>
         <input id="file-key-passcode" type="password" autocomplete="off" spellcheck="false" aria-describedby="file-key-help file-key-strength" />
@@ -481,6 +481,7 @@
           <button id="btn-encrypt-file" class="primary" type="button">Generate key &amp; encrypt file</button>
         </div>
         <div id="file-send-result" hidden>
+          <p id="file-key-expiry-note" class="hint" hidden></p>
           <div id="file-key-preview"></div>
           <div class="row">
             <a id="download-encrypted-file" class="btn-like" download="encrypted.vvfile">Download encrypted file</a>
